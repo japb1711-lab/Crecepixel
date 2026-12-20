@@ -1,0 +1,2042 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#fffaf5" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="CrecePixel" />
+  <title>CrecePixel — Seguimiento de Fátima y Daniela</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter + Silkscreen (Pixel Art) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            pixel: ['Silkscreen', 'monospace'],
+          },
+          colors: {
+            cream: '#fffaf5',
+            peach: '#ffedd5',
+            warm: '#fef3c7',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #fffaf5;
+      color: #292524;
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+
+    /* Pixel art crisp rendering */
+    .pixelated {
+      image-rendering: -moz-crisp-edges;
+      image-rendering: -webkit-crisp-edges;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* Soft retro pixel card border */
+    .pixel-card {
+      box-shadow: 0 4px 0 0 rgba(41, 37, 36, 0.08), 0 8px 20px -6px rgba(41, 37, 36, 0.08);
+    }
+
+    /* Hide scrollbars on horizontal tabs */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Smooth modal animation */
+    @keyframes slideUp {
+      from { transform: translateY(20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-slide-up {
+      animation: slideUp 0.22s ease-out forwards;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.25); opacity: 0.7; }
+    }
+    .animate-pulse-dot {
+      animation: pulseDot 1.6s ease-in-out infinite;
+    }
+
+    /* Range slider styling */
+    input[type="range"].time-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 8px;
+      border-radius: 999px;
+      background: #e7e5e4;
+      outline: none;
+    }
+    input[type="range"].time-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      background: var(--accent, #10b981);
+      border: 3px solid #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-cream text-stone-800 pb-24">
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 w-[92%] max-w-sm pointer-events-none"></div>
+
+  <!-- HEADER -->
+  <header class="sticky top-0 z-30 bg-cream/95 backdrop-blur-md border-b border-stone-200/80">
+    <div class="max-w-lg mx-auto px-4 pt-3 pb-2">
+      <div class="flex items-center justify-between gap-2 mb-2.5">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-400 to-orange-400 flex items-center justify-center shadow-sm">
+            <span class="text-white font-pixel text-sm leading-none">CP</span>
+          </div>
+          <div>
+            <h1 class="font-pixel text-sm sm:text-base text-stone-900 leading-tight tracking-tight">CrecePixel</h1>
+            <p id="sync-subtitle" class="text-[11px] text-stone-500 leading-tight">Seguimiento familiar</p>
+          </div>
+        </div>
+        <button id="btn-sync-status" onclick="app.switchTab('familia')" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white border border-stone-200 shadow-sm text-[11px] font-semibold text-stone-600 active:scale-95 transition">
+          <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="sync-label">Conectando...</span>
+        </button>
+      </div>
+
+      <!-- Horizontal Scrollable Child Tabs -->
+      <div id="child-tabs" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        <!-- Rendered by JS -->
+      </div>
+    </div>
+  </header>
+
+  <!-- ALERT BANNER (Overdue / Today reminders) -->
+  <div id="alert-banner" class="hidden max-w-lg w-full mx-auto px-4 pt-3">
+    <button onclick="app.switchTab('recordatorios')" class="w-full text-left flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 shadow-sm active:scale-[0.99] transition">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="text-lg shrink-0">🔔</span>
+        <div class="min-w-0">
+          <p id="alert-banner-title" class="text-xs font-bold truncate"></p>
+          <p id="alert-banner-sub" class="text-[11px] text-amber-700 truncate"></p>
+        </div>
+      </div>
+      <span class="text-xs font-bold text-amber-700 shrink-0">Ver →</span>
+    </button>
+  </div>
+
+  <!-- MAIN CONTENT AREA -->
+  <main id="main-content" class="flex-1 w-full max-w-lg mx-auto px-4 pt-3 pb-6">
+    <!-- TAB: INICIO (Pixel Art Avatar & Summary) -->
+    <section id="tab-inicio" class="space-y-4">
+      <!-- Rendered dynamically -->
+    </section>
+
+    <!-- TAB: CURVA OMS -->
+    <section id="tab-oms" class="hidden space-y-4">
+      <!-- Rendered dynamically -->
+    </section>
+
+    <!-- TAB: RECORDATORIOS -->
+    <section id="tab-recordatorios" class="hidden space-y-4">
+      <!-- Rendered dynamically -->
+    </section>
+
+    <!-- TAB: FAMILIA -->
+    <section id="tab-familia" class="hidden space-y-4">
+      <!-- Rendered dynamically -->
+    </section>
+  </main>
+
+  <!-- BOTTOM NAVIGATION (Android Style) -->
+  <nav class="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.04)]">
+    <div class="max-w-lg mx-auto grid grid-cols-4 h-16 px-2">
+      <button onclick="app.switchTab('inicio')" data-nav="inicio" class="nav-btn flex flex-col items-center justify-center gap-1 rounded-xl text-emerald-600 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h3m10-11v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+        <span class="text-[10px] font-bold">Inicio</span>
+      </button>
+      <button onclick="app.switchTab('oms')" data-nav="oms" class="nav-btn flex flex-col items-center justify-center gap-1 rounded-xl text-stone-400 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3v18h18M7 15l4-4 3 3 5-7"/></svg>
+        <span class="text-[10px] font-bold">Curva OMS</span>
+      </button>
+      <button onclick="app.switchTab('recordatorios')" data-nav="recordatorios" class="nav-btn relative flex flex-col items-center justify-center gap-1 rounded-xl text-stone-400 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+        <span class="text-[10px] font-bold">Alertas</span>
+        <span id="nav-badge-alerts" class="hidden absolute top-1.5 right-4 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">0</span>
+      </button>
+      <button onclick="app.switchTab('familia')" data-nav="familia" class="nav-btn flex flex-col items-center justify-center gap-1 rounded-xl text-stone-400 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        <span class="text-[10px] font-bold">Familia</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- MODAL BACKDROP -->
+  <div id="modal-root" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="modal-content" class="bg-white w-full sm:max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl animate-slide-up">
+      <!-- Dynamic modal content -->
+    </div>
+  </div>
+
+  <!-- CONFIRM MODAL -->
+  <div id="confirm-root" class="hidden fixed inset-0 z-[60] bg-stone-900/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xs rounded-3xl p-5 shadow-2xl animate-slide-up text-center">
+      <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-3 text-2xl">⚠️</div>
+      <h3 id="confirm-title" class="font-bold text-stone-900 text-base mb-1">¿Estás seguro?</h3>
+      <p id="confirm-msg" class="text-xs text-stone-500 mb-5"></p>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button onclick="app.closeConfirm()" class="py-2.5 px-3 rounded-xl bg-stone-100 text-stone-700 font-semibold text-sm active:scale-95 transition">Cancelar</button>
+        <button id="confirm-yes" class="py-2.5 px-3 rounded-xl bg-rose-500 text-white font-semibold text-sm active:scale-95 transition">Eliminar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP + FIREBASE MODULE -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. WHO REFERENCE DATA (Girls & Boys, 0-120 months)
+    // Format: [month, -2SD, -1SD, Median, +1SD, +2SD]
+    // =========================================================================
+    const WHO_DATA = {
+      girl: {
+        weight: [
+          [0, 2.4, 2.8, 3.2, 3.7, 4.2],
+          [3, 4.5, 5.2, 5.8, 6.6, 7.5],
+          [6, 5.7, 6.5, 7.3, 8.2, 9.3],
+          [9, 6.5, 7.3, 8.2, 9.3, 10.5],
+          [12, 7.0, 7.9, 8.9, 10.1, 11.5],
+          [18, 8.1, 9.1, 10.2, 11.6, 13.2],
+          [24, 9.0, 10.2, 11.5, 13.0, 14.8],
+          [30, 9.9, 11.2, 12.7, 14.4, 16.5],
+          [36, 10.8, 12.2, 13.9, 15.8, 18.1],
+          [42, 11.6, 13.1, 15.0, 17.2, 19.8],
+          [48, 12.3, 14.0, 16.1, 18.5, 21.5],
+          [54, 13.0, 14.9, 17.2, 19.9, 23.2],
+          [60, 13.7, 15.8, 18.2, 21.2, 24.9],
+          [72, 15.3, 17.5, 20.2, 23.6, 27.8],
+          [84, 16.8, 19.3, 22.4, 26.4, 31.4],
+          [96, 18.6, 21.4, 25.0, 29.7, 35.8],
+          [108, 20.8, 24.0, 28.2, 33.8, 41.0],
+          [120, 23.3, 27.0, 31.9, 38.5, 46.9]
+        ],
+        height: [
+          [0, 45.4, 47.3, 49.1, 51.0, 52.9],
+          [3, 55.6, 57.7, 59.8, 61.9, 64.0],
+          [6, 61.2, 63.5, 65.7, 68.0, 70.3],
+          [9, 65.3, 67.7, 70.1, 72.6, 75.0],
+          [12, 68.9, 71.4, 74.0, 76.6, 79.2],
+          [18, 74.9, 77.8, 80.7, 83.6, 86.5],
+          [24, 79.3, 82.5, 85.7, 88.9, 92.2],
+          [30, 83.6, 87.1, 90.7, 94.2, 97.7],
+          [36, 87.4, 91.2, 95.1, 98.9, 102.7],
+          [42, 90.9, 95.0, 99.0, 103.1, 107.2],
+          [48, 94.1, 98.4, 102.7, 107.0, 111.3],
+          [54, 97.1, 101.6, 106.2, 110.7, 115.2],
+          [60, 99.9, 104.7, 109.4, 114.2, 118.9],
+          [72, 104.9, 110.0, 115.1, 120.2, 125.4],
+          [84, 109.9, 115.3, 120.8, 126.2, 131.7],
+          [96, 115.0, 120.8, 126.6, 132.4, 138.2],
+          [108, 120.3, 126.4, 132.5, 138.6, 144.7],
+          [120, 125.8, 132.2, 138.6, 145.0, 151.4]
+        ]
+      },
+      boy: {
+        weight: [
+          [0, 2.5, 2.9, 3.3, 3.9, 4.4],
+          [3, 5.0, 5.7, 6.4, 7.2, 8.0],
+          [6, 6.4, 7.1, 7.9, 8.8, 9.8],
+          [9, 7.1, 8.0, 8.9, 9.9, 11.0],
+          [12, 7.7, 8.6, 9.6, 10.8, 12.0],
+          [18, 8.8, 9.8, 10.9, 12.2, 13.7],
+          [24, 9.7, 10.8, 12.2, 13.6, 15.3],
+          [30, 10.5, 11.8, 13.3, 15.0, 16.9],
+          [36, 11.3, 12.7, 14.3, 16.2, 18.3],
+          [42, 12.0, 13.6, 15.3, 17.4, 19.7],
+          [48, 12.7, 14.4, 16.3, 18.6, 21.2],
+          [54, 13.4, 15.2, 17.3, 19.8, 22.7],
+          [60, 14.1, 16.0, 18.3, 21.0, 24.2],
+          [72, 15.9, 18.0, 20.5, 23.5, 27.1],
+          [84, 17.7, 20.0, 22.9, 26.4, 30.6],
+          [96, 19.5, 22.2, 25.4, 29.5, 34.6],
+          [108, 21.3, 24.3, 28.1, 32.9, 39.1],
+          [120, 23.2, 26.7, 31.2, 36.9, 44.5]
+        ],
+        height: [
+          [0, 46.1, 48.0, 49.9, 51.8, 53.7],
+          [3, 57.3, 59.4, 61.4, 63.5, 65.5],
+          [6, 63.3, 65.5, 67.6, 69.8, 71.9],
+          [9, 67.5, 69.7, 72.0, 74.2, 76.5],
+          [12, 71.0, 73.4, 75.7, 78.1, 80.5],
+          [18, 76.9, 79.6, 82.3, 85.0, 87.7],
+          [24, 81.7, 84.8, 87.8, 90.9, 93.9],
+          [30, 85.5, 88.8, 92.3, 95.8, 99.2],
+          [36, 88.7, 92.4, 96.1, 99.8, 103.5],
+          [42, 91.9, 95.9, 99.9, 103.8, 107.8],
+          [48, 94.9, 99.1, 103.3, 107.5, 111.7],
+          [54, 97.8, 102.3, 106.7, 111.1, 115.5],
+          [60, 100.7, 105.3, 110.0, 114.6, 119.2],
+          [72, 106.1, 111.0, 116.0, 120.9, 125.8],
+          [84, 111.2, 116.4, 121.7, 127.0, 132.2],
+          [96, 116.0, 121.6, 127.3, 132.9, 138.6],
+          [108, 120.5, 126.6, 132.6, 138.7, 144.7],
+          [120, 125.0, 131.4, 137.8, 144.2, 150.6]
+        ]
+      }
+    };
+
+    // =========================================================================
+    // 2. PALETTES & OPTIONS
+    // =========================================================================
+    const SKIN_TONES = [
+      { id: 'porcelain', label: 'Muy claro', color: '#fde6d2', shade: '#ecc9aa' },
+      { id: 'warm_light', label: 'Cálido claro', color: '#f5cfa8', shade: '#dfa97c' },
+      { id: 'wheat', label: 'Trigueño', color: '#e0ad7e', shade: '#c28a58' },
+      { id: 'bronze', label: 'Moreno', color: '#bc8151', shade: '#966138' },
+      { id: 'deep', label: 'Oscuro', color: '#865432', shade: '#633a1f' }
+    ];
+
+    const HAIR_COLORS = [
+      { id: 'dark_brown', label: 'Castaño oscuro', color: '#3b261b', hi: '#5a3c2c' },
+      { id: 'black', label: 'Negro', color: '#1c1917', hi: '#44403c' },
+      { id: 'chestnut', label: 'Castaño claro', color: '#6b4226', hi: '#8f5d38' },
+      { id: 'blonde', label: 'Rubio', color: '#d4a34c', hi: '#ecc674' },
+      { id: 'auburn', label: 'Cobrizo', color: '#9c4221', hi: '#c05621' },
+      { id: 'fantasy', label: 'Fantasía', color: '#7c3aed', hi: '#a78bfa' }
+    ];
+
+    const HAIR_STYLES = [
+      { id: 'corto', label: 'Corto' },
+      { id: 'bob', label: 'Bob' },
+      { id: 'colitas', label: 'Dos colitas' },
+      { id: 'largo', label: 'Largo' },
+      { id: 'trenzas', label: 'Trenzas' },
+      { id: 'rizado', label: 'Rizado' }
+    ];
+
+    const OUTFIT_COLORS = [
+      '#10b981', '#f97316', '#ec4899', '#3b82f6',
+      '#8b5cf6', '#f43f5e', '#eab308', '#14b8a6'
+    ];
+
+    const ACCESSORIES = [
+      { id: 'ninguno', label: 'Ninguno' },
+      { id: 'lazo', label: 'Lazo' },
+      { id: 'gafas', label: 'Gafas' },
+      { id: 'gorra', label: 'Gorra' },
+      { id: 'audifonos', label: 'Audífonos' },
+      { id: 'flor', label: 'Flor' },
+      { id: 'corona', label: 'Corona' },
+      { id: 'mochila', label: 'Mochila' }
+    ];
+
+    const REMINDER_CATEGORIES = [
+      { id: 'Cita médica', icon: '🩺', color: 'bg-sky-50 text-sky-700 border-sky-200' },
+      { id: 'Vacuna', icon: '💉', color: 'bg-rose-50 text-rose-700 border-rose-200' },
+      { id: 'Colegio', icon: '🎒', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+      { id: 'Control OMS', icon: '📏', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      { id: 'Cumpleaños', icon: '🎂', color: 'bg-amber-50 text-amber-700 border-amber-200' },
+      { id: 'Otro', icon: '📌', color: 'bg-stone-100 text-stone-700 border-stone-200' }
+    ];
+
+    const DEFAULT_CHILDREN = [
+      {
+        id: 'fatima',
+        name: 'Fátima Belén',
+        shortName: 'Fátima',
+        dob: '2022-01-23',
+        dobNote: '',
+        sex: 'girl',
+        accent: '#10b981',
+        skin: 'warm_light',
+        hairColor: 'dark_brown',
+        hairStyle: 'colitas',
+        outfitColor: '#10b981',
+        accessory: 'lazo'
+      },
+      {
+        id: 'daniela',
+        name: 'Daniela Paz',
+        shortName: 'Daniela',
+        dob: '2025-03-01',
+        dobNote: 'Ajusta el día exacto en Editar perfil',
+        sex: 'girl',
+        accent: '#f97316',
+        skin: 'warm_light',
+        hairColor: 'dark_brown',
+        hairStyle: 'bob',
+        outfitColor: '#f97316',
+        accessory: 'lazo'
+      }
+    ];
+
+    const STAGES = [
+      { id: 1, min: 0, max: 3, name: 'Recién nacido/a', badge: 'NV.1', emoji: '👶', bgTop: '#fef3c7', bgBot: '#fde68a', floor: '#f5deb3' },
+      { id: 2, min: 4, max: 11, name: 'Bebé', badge: 'NV.2', emoji: '🍼', bgTop: '#e0f2fe', bgBot: '#bae6fd', floor: '#a7f3d0' },
+      { id: 3, min: 12, max: 23, name: 'Toddler', badge: 'NV.3', emoji: '🧸', bgTop: '#ffedd5', bgBot: '#fed7aa', floor: '#fde68a' },
+      { id: 4, min: 24, max: 35, name: '2 años', badge: 'NV.4', emoji: '⚽', bgTop: '#fce7f3', bgBot: '#fbcfe8', floor: '#e9d5ff' },
+      { id: 5, min: 36, max: 59, name: 'Preescolar', badge: 'NV.5', emoji: '⭐', bgTop: '#d1fae5', bgBot: '#a7f3d0', floor: '#fef08a' },
+      { id: 6, min: 60, max: 95, name: 'Escolar inicial', badge: 'NV.6', emoji: '🎒', bgTop: '#dbeafe', bgBot: '#bfdbfe', floor: '#fed7aa' },
+      { id: 7, min: 96, max: 131, name: 'Escolar', badge: 'NV.7', emoji: '📚', bgTop: '#ede9fe', bgBot: '#ddd6fe', floor: '#cbd5e1' },
+      { id: 8, min: 132, max: 167, name: 'Pre-adolescente', badge: 'NV.8', emoji: '🎧', bgTop: '#ccfbf1', bgBot: '#99f6e4', floor: '#bae6fd' },
+      { id: 9, min: 168, max: 215, name: 'Adolescente', badge: 'NV.9', emoji: '✨', bgTop: '#ffe4e6', bgBot: '#fecdd3', floor: '#e2e8f0' },
+      { id: 10, min: 216, max: 9999, name: 'Joven adulto/a', badge: 'NV.10', emoji: '🌟', bgTop: '#e0e7ff', bgBot: '#c7d2fe', floor: '#d6d3d1' }
+    ];
+
+    // =========================================================================
+    // 3. APP STATE
+    // =========================================================================
+    const state = {
+      activeTab: 'inicio',
+      selectedChildId: 'fatima',
+      familyCode: 'FAM-PIXEL-2025',
+      userName: 'Papá',
+      lastUpdatedBy: '',
+      lastUpdatedAt: '',
+      children: JSON.parse(JSON.stringify(DEFAULT_CHILDREN)),
+      measurements: [], // Starts EMPTY as requested!
+      reminders: [],
+      // UI states
+      previewMonths: null, // null = real age
+      omsRange: 60, // 60 (0-5y) or 120 (0-10y)
+      reminderFilterChild: 'current', // 'current' or 'all'
+      reminderFilterCat: 'Todas',
+      syncStatus: 'connecting', // 'synced' | 'syncing' | 'local' | 'connecting'
+      animFrame: 0
+    };
+
+    // Firebase refs
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let appId = typeof __app_id !== 'undefined' ? __app_id : 'crecepixel-app';
+    let unsubSnapshot = null;
+    let isRemoteUpdate = false;
+    let saveTimer = null;
+
+    // =========================================================================
+    // 4. DATE & GROWTH HELPERS
+    // =========================================================================
+    function parseDateLocal(iso) {
+      const [y, m, d] = (iso || '2022-01-01').split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function todayLocal() {
+      const n = new Date();
+      return new Date(n.getFullYear(), n.getMonth(), n.getDate());
+    }
+
+    function toIsoDate(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function getExactAge(dobIso, refDate = todayLocal()) {
+      const dob = parseDateLocal(dobIso);
+      if (refDate < dob) return { years: 0, months: 0, days: 0, totalMonths: 0 };
+      let years = refDate.getFullYear() - dob.getFullYear();
+      let months = refDate.getMonth() - dob.getMonth();
+      let days = refDate.getDate() - dob.getDate();
+      if (days < 0) {
+        months -= 1;
+        const prevMonth = new Date(refDate.getFullYear(), refDate.getMonth(), 0);
+        days += prevMonth.getDate();
+      }
+      if (months < 0) {
+        years -= 1;
+        months += 12;
+      }
+      const totalMonths = years * 12 + months + days / 30.4375;
+      return { years, months, days, totalMonths };
+    }
+
+    function formatAgeText(ageObj) {
+      const parts = [];
+      if (ageObj.years > 0) parts.push(`${ageObj.years} ${ageObj.years === 1 ? 'año' : 'años'}`);
+      if (ageObj.months > 0) parts.push(`${ageObj.months} ${ageObj.months === 1 ? 'mes' : 'meses'}`);
+      if (parts.length === 0 || (ageObj.years === 0 && ageObj.months < 2)) {
+        parts.push(`${ageObj.days} ${ageObj.days === 1 ? 'día' : 'días'}`);
+      }
+      return parts.join(', ');
+    }
+
+    function isBirthdayWeek(dobIso) {
+      const dob = parseDateLocal(dobIso);
+      const t = todayLocal();
+      const thisYearBday = new Date(t.getFullYear(), dob.getMonth(), dob.getDate());
+      const diffDays = Math.abs((t - thisYearBday) / 86400000);
+      return diffDays <= 3;
+    }
+
+    function getStageForMonths(m) {
+      return STAGES.find(s => m >= s.min && m <= s.max) || STAGES[STAGES.length - 1];
+    }
+
+    function interpolateWHO(rows, months) {
+      const clamped = Math.max(0, Math.min(120, months));
+      for (let i = 0; i < rows.length - 1; i++) {
+        const a = rows[i];
+        const b = rows[i + 1];
+        if (clamped >= a[0] && clamped <= b[0]) {
+          const t = (clamped - a[0]) / (b[0] - a[0] || 1);
+          return [
+            clamped,
+            a[1] + (b[1] - a[1]) * t,
+            a[2] + (b[2] - a[2]) * t,
+            a[3] + (b[3] - a[3]) * t,
+            a[4] + (b[4] - a[4]) * t,
+            a[5] + (b[5] - a[5]) * t
+          ];
+        }
+      }
+      return rows[rows.length - 1];
+    }
+
+    function classifyWHO(val, rows, months) {
+      if (val == null || isNaN(val)) return { label: '—', color: 'text-stone-400 bg-stone-100' };
+      const ref = interpolateWHO(rows, months);
+      if (val < ref[1]) return { label: '< -2 DE', color: 'text-rose-700 bg-rose-50 border border-rose-200' };
+      if (val < ref[2]) return { label: '-2 a -1 DE', color: 'text-amber-700 bg-amber-50 border border-amber-200' };
+      if (val <= ref[4]) return { label: 'Normal', color: 'text-emerald-700 bg-emerald-50 border border-emerald-200' };
+      if (val <= ref[5]) return { label: '+1 a +2 DE', color: 'text-amber-700 bg-amber-50 border border-amber-200' };
+      return { label: '> +2 DE', color: 'text-rose-700 bg-rose-50 border border-rose-200' };
+    }
+
+    function getSelectedChild() {
+      return state.children.find(c => c.id === state.selectedChildId) || state.children[0];
+    }
+
+    function showToast(msg, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = {
+        success: 'bg-stone-900 text-white',
+        info: 'bg-sky-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warn: 'bg-amber-500 text-white'
+      };
+      el.className = `${colors[type] || colors.success} px-4 py-2.5 rounded-2xl text-xs font-semibold shadow-lg text-center pointer-events-auto animate-slide-up`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s';
+        setTimeout(() => el.remove(), 250);
+      }, 2600);
+    }
+
+    function openModal(html) {
+      document.getElementById('modal-content').innerHTML = html;
+      document.getElementById('modal-root').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-root').classList.add('hidden');
+    }
+
+    let confirmCallback = null;
+    function showConfirm(title, msg, onYes) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-msg').textContent = msg;
+      confirmCallback = onYes;
+      document.getElementById('confirm-root').classList.remove('hidden');
+    }
+
+    document.getElementById('confirm-yes').addEventListener('click', () => {
+      document.getElementById('confirm-root').classList.add('hidden');
+      if (confirmCallback) confirmCallback();
+      confirmCallback = null;
+    });
+
+    document.getElementById('modal-root').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-root') closeModal();
+    });
+
+    // =========================================================================
+    // 5. FIREBASE FIRESTORE REAL-TIME SYNC
+    // =========================================================================
+    async function initFirebase() {
+      try {
+        if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+          state.syncStatus = 'local';
+          updateSyncUI();
+          return;
+        }
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const fbApp = initializeApp(firebaseConfig);
+        auth = getAuth(fbApp);
+        db = getFirestore(fbApp);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        currentUser = auth.currentUser;
+        subscribeToFamily(state.familyCode);
+      } catch (err) {
+        console.warn('Firebase init fallback (modo local):', err);
+        state.syncStatus = 'local';
+        updateSyncUI();
+      }
+    }
+
+    function subscribeToFamily(code) {
+      if (!db || !currentUser) return;
+      if (unsubSnapshot) unsubSnapshot();
+      state.syncStatus = 'syncing';
+      updateSyncUI();
+
+      const cleanCode = code.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      const ref = doc(db, 'artifacts', appId, 'public', 'data', 'crecepixel_families', cleanCode);
+
+      unsubSnapshot = onSnapshot(ref, (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          isRemoteUpdate = true;
+          if (Array.isArray(data.children) && data.children.length > 0) state.children = data.children;
+          if (Array.isArray(data.measurements)) state.measurements = data.measurements;
+          if (Array.isArray(data.reminders)) state.reminders = data.reminders;
+          if (data.lastUpdatedBy) state.lastUpdatedBy = data.lastUpdatedBy;
+          if (data.lastUpdatedAt) state.lastUpdatedAt = data.lastUpdatedAt;
+          if (!state.children.some(c => c.id === state.selectedChildId)) {
+            state.selectedChildId = state.children[0].id;
+          }
+          state.syncStatus = 'synced';
+          renderAll();
+          isRemoteUpdate = false;
+        } else {
+          // Initialize room doc
+          state.syncStatus = 'synced';
+          pushToCloud();
+        }
+        updateSyncUI();
+      }, (err) => {
+        console.warn('Snapshot error:', err);
+        state.syncStatus = 'local';
+        updateSyncUI();
+      });
+    }
+
+    function pushToCloud() {
+      if (isRemoteUpdate) return;
+      state.lastUpdatedBy = state.userName || 'Familia';
+      state.lastUpdatedAt = new Date().toISOString();
+
+      if (!db || !currentUser) {
+        state.syncStatus = 'local';
+        updateSyncUI();
+        return;
+      }
+
+      clearTimeout(saveTimer);
+      state.syncStatus = 'syncing';
+      updateSyncUI();
+
+      saveTimer = setTimeout(async () => {
+        try {
+          const cleanCode = state.familyCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+          const ref = doc(db, 'artifacts', appId, 'public', 'data', 'crecepixel_families', cleanCode);
+          await setDoc(ref, {
+            children: state.children,
+            measurements: state.measurements,
+            reminders: state.reminders,
+            lastUpdatedBy: state.lastUpdatedBy,
+            lastUpdatedAt: state.lastUpdatedAt
+          });
+          state.syncStatus = 'synced';
+        } catch (err) {
+          console.warn('Save error:', err);
+          state.syncStatus = 'local';
+        }
+        updateSyncUI();
+      }, 250);
+    }
+
+    function updateSyncUI() {
+      const dot = document.getElementById('sync-dot');
+      const label = document.getElementById('sync-label');
+      const sub = document.getElementById('sync-subtitle');
+      if (!dot || !label) return;
+
+      if (state.syncStatus === 'synced') {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse-dot';
+        label.textContent = 'Sincronizado';
+      } else if (state.syncStatus === 'syncing') {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        label.textContent = 'Guardando...';
+      } else if (state.syncStatus === 'connecting') {
+        dot.className = 'w-2 h-2 rounded-full bg-sky-400 animate-pulse';
+        label.textContent = 'Conectando';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-stone-400';
+        label.textContent = 'Modo local';
+      }
+
+      if (state.lastUpdatedBy && state.lastUpdatedAt) {
+        const diffMin = Math.floor((Date.now() - new Date(state.lastUpdatedAt).getTime()) / 60000);
+        const ago = diffMin < 1 ? 'ahora mismo' : diffMin < 60 ? `hace ${diffMin} min` : `hace ${Math.floor(diffMin / 60)} h`;
+        sub.textContent = `Actualizado por ${state.lastUpdatedBy} ${ago}`;
+      } else {
+        sub.textContent = `Sala: ${state.familyCode}`;
+      }
+    }
+
+    // =========================================================================
+    // 6. PIXEL ART AVATAR ENGINE (48x48 Canvas, 10 Stages + 2-Frame Animation)
+    // =========================================================================
+    function drawPixelAvatar(canvas, child, months, frame = 0) {
+      if (!canvas || !child) return;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      const px = (x, y, w, h, color) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+      };
+
+      const stage = getStageForMonths(months);
+      const skin = SKIN_TONES.find(s => s.id === child.skin) || SKIN_TONES[1];
+      const hair = HAIR_COLORS.find(h => h.id === child.hairColor) || HAIR_COLORS[0];
+      const outfit = child.outfitColor || child.accent || '#10b981';
+      const bob = frame === 1 ? -1 : 0; // gentle breathing bounce
+      const blink = frame === 1;
+
+      // 1. Background gradient blocks
+      px(0, 0, 48, 22, stage.bgTop);
+      px(0, 22, 48, 16, stage.bgBot);
+      px(0, 38, 48, 10, stage.floor);
+      px(0, 37, 48, 1, 'rgba(0,0,0,0.08)');
+
+      // Height ruler on the right side
+      for (let y = 6; y <= 36; y += 2) {
+        px(44, y, y % 6 === 0 ? 3 : 2, 1, 'rgba(41,37,36,0.22)');
+      }
+
+      // Stage-specific background decorations
+      if (stage.id === 1) {
+        // Stars / crib mood
+        px(7, 7, 2, 2, '#fff'); px(8, 6, 1, 4, '#fff');
+        px(36, 9, 2, 2, '#fff'); px(12, 14, 1, 1, '#fff');
+        px(30, 12, 1, 1, '#fff');
+      } else if (stage.id === 2 || stage.id === 3) {
+        // Playroom mat & toy block
+        px(8, 39, 32, 6, 'rgba(255,255,255,0.45)');
+        px(6, 33, 5, 5, '#f43f5e'); px(7, 34, 3, 3, '#fda4af');
+      } else if (stage.id === 4) {
+        // Ball
+        px(35, 33, 5, 5, '#3b82f6'); px(36, 34, 2, 2, '#93c5fd');
+      } else if (stage.id === 5) {
+        // Sparkling star
+        px(7, 8, 1, 3, '#facc15'); px(6, 9, 3, 1, '#facc15');
+        px(36, 10, 1, 3, '#facc15'); px(35, 11, 3, 1, '#facc15');
+      } else if (stage.id >= 6 && stage.id <= 8) {
+        // Window / sunny cloud
+        px(6, 6, 10, 4, 'rgba(255,255,255,0.75)');
+        px(8, 4, 6, 2, 'rgba(255,255,255,0.75)');
+      } else {
+        // Subtle bokeh
+        px(8, 8, 3, 3, 'rgba(255,255,255,0.5)');
+        px(34, 14, 2, 2, 'rgba(255,255,255,0.5)');
+      }
+
+      // Birthday pixel cake!
+      if (isBirthdayWeek(child.dob)) {
+        px(3, 33, 7, 5, '#fef3c7');
+        px(3, 33, 7, 2, '#f472b6');
+        px(6, 30, 1, 3, '#38bdf8');
+        px(6, 28 + (frame === 0 ? 0 : 1), 1, 2, '#facc15');
+      }
+
+      // Shadow under character
+      const shadowW = stage.id === 1 ? 18 : 14;
+      px(24 - shadowW / 2, 38, shadowW, 2, 'rgba(0,0,0,0.12)');
+
+      // Determine character proportions per stage
+      if (stage.id === 1) {
+        // NEWBORN (Swaddled)
+        const cy = 20 + bob;
+        // Swaddle blanket
+        px(16, cy + 9, 16, 10, outfit);
+        px(17, cy + 10, 14, 8, 'rgba(255,255,255,0.25)');
+        px(16, cy + 13, 16, 2, '#fff');
+        // Head
+        px(18, cy, 12, 10, skin.color);
+        px(19, cy - 1, 10, 2, skin.color);
+        px(18, cy + 8, 12, 2, skin.shade);
+        // Cute tiny hair tuft
+        px(22, cy - 2, 4, 2, hair.color);
+        // Cap / tiny bow
+        if (child.accessory === 'lazo' || child.sex === 'girl') {
+          px(26, cy - 2, 4, 2, '#f43f5e');
+          px(27, cy - 1, 2, 1, '#fda4af');
+        } else {
+          px(18, cy - 2, 12, 3, outfit);
+        }
+        // Eyes & rosy cheeks
+        px(20, cy + 5, 2, 1, '#292524');
+        px(26, cy + 5, 2, 1, '#292524');
+        px(19, cy + 6, 2, 1, '#fda4af');
+        px(27, cy + 6, 2, 1, '#fda4af');
+        px(23, cy + 7, 2, 1, '#be123c');
+        return;
+      }
+
+      // Compute head & body heights for stages 2..10
+      const specs = {
+        2: { headY: 16, bodyH: 9, legH: 3, bodyW: 10, headW: 12, headH: 10 },
+        3: { headY: 14, bodyH: 10, legH: 4, bodyW: 10, headW: 12, headH: 10 },
+        4: { headY: 12, bodyH: 11, legH: 5, bodyW: 10, headW: 12, headH: 10 },
+        5: { headY: 10, bodyH: 12, legH: 6, bodyW: 10, headW: 12, headH: 10 },
+        6: { headY: 8, bodyH: 13, legH: 7, bodyW: 10, headW: 11, headH: 10 },
+        7: { headY: 7, bodyH: 13, legH: 8, bodyW: 10, headW: 10, headH: 10 },
+        8: { headY: 6, bodyH: 14, legH: 8, bodyW: 10, headW: 10, headH: 10 },
+        9: { headY: 5, bodyH: 14, legH: 9, bodyW: 10, headW: 10, headH: 9 },
+        10: { headY: 4, bodyH: 15, legH: 10, bodyW: 10, headW: 10, headH: 9 }
+      };
+      const sp = specs[stage.id];
+      const hx = Math.floor(24 - sp.headW / 2);
+      const hy = sp.headY + bob;
+      const by = hy + sp.headH;
+      const bx = Math.floor(24 - sp.bodyW / 2);
+      const ly = by + sp.bodyH;
+
+      // Backpack behind character
+      if (child.accessory === 'mochila' || stage.id === 5 || stage.id === 6) {
+        if (child.accessory === 'mochila') {
+          px(bx - 3, by + 1, 16, sp.bodyH - 2, '#92400e');
+          px(bx - 2, by + 2, 14, sp.bodyH - 4, '#b45309');
+        }
+      }
+
+      // Legs & shoes
+      if (stage.id === 2) {
+        // Sitting legs
+        px(bx, by + sp.bodyH - 2, 4, 3, skin.color);
+        px(bx + sp.bodyW - 4, by + sp.bodyH - 2, 4, 3, skin.color);
+        px(bx - 1, by + sp.bodyH, 5, 2, '#44403c');
+        px(bx + sp.bodyW - 4, by + sp.bodyH, 5, 2, '#44403c');
+      } else {
+        const legColor = stage.id >= 6 ? '#334155' : skin.color;
+        px(bx + 1, ly, 3, sp.legH - 2, legColor);
+        px(bx + sp.bodyW - 4, ly, 3, sp.legH - 2, legColor);
+        // Shoes
+        px(bx, ly + sp.legH - 2, 4, 2, '#292524');
+        px(bx + sp.bodyW - 4, ly + sp.legH - 2, 4, 2, '#292524');
+      }
+
+      // Hair back layer (for long/colitas/trenzas/bob)
+      if (child.hairStyle === 'largo' || child.hairStyle === 'trenzas') {
+        px(hx - 2, hy + 2, sp.headW + 4, sp.headH + 4, hair.color);
+      } else if (child.hairStyle === 'bob') {
+        px(hx - 1, hy + 2, sp.headW + 2, sp.headH, hair.color);
+      } else if (child.hairStyle === 'colitas') {
+        px(hx - 4, hy + 3, 4, 6, hair.color);
+        px(hx + sp.headW, hy + 3, 4, 6, hair.color);
+        px(hx - 1, hy + 3, 2, 2, '#f43f5e');
+        px(hx + sp.headW - 1, hy + 3, 2, 2, '#f43f5e');
+      } else if (child.hairStyle === 'rizado') {
+        px(hx - 2, hy - 1, sp.headW + 4, sp.headH + 1, hair.color);
+      }
+
+      // Body / Outfit
+      px(bx, by, sp.bodyW, sp.bodyH, outfit);
+      // Shirt detail
+      px(bx + 2, by + 1, sp.bodyW - 4, 2, 'rgba(255,255,255,0.3)');
+      if (stage.id >= 3 && child.sex === 'girl') {
+        // Dress skirt flare
+        px(bx - 1, by + sp.bodyH - 4, sp.bodyW + 2, 4, outfit);
+      }
+      // Arms
+      px(bx - 2, by + 1, 2, sp.bodyH - 4, outfit);
+      px(bx + sp.bodyW, by + 1, 2, sp.bodyH - 4, outfit);
+      px(bx - 2, by + sp.bodyH - 3, 2, 2, skin.color);
+      px(bx + sp.bodyW, by + sp.bodyH - 3, 2, 2, skin.color);
+
+      // Head
+      px(hx, hy, sp.headW, sp.headH, skin.color);
+      px(hx, hy + sp.headH - 2, sp.headW, 2, skin.shade);
+
+      // Hair top layer
+      px(hx - 1, hy - 2, sp.headW + 2, 4, hair.color);
+      px(hx, hy + 2, 2, 3, hair.color);
+      px(hx + sp.headW - 2, hy + 2, 2, 3, hair.color);
+      px(hx + 2, hy - 1, 3, 1, hair.hi);
+
+      // Eyes (with blink)
+      const eyeY = hy + 5;
+      if (blink) {
+        px(hx + 2, eyeY, 2, 1, '#292524');
+        px(hx + sp.headW - 4, eyeY, 2, 1, '#292524');
+      } else {
+        px(hx + 2, eyeY - 1, 2, 2, '#1c1917');
+        px(hx + sp.headW - 4, eyeY - 1, 2, 2, '#1c1917');
+        px(hx + 2, eyeY - 1, 1, 1, '#fff');
+        px(hx + sp.headW - 4, eyeY - 1, 1, 1, '#fff');
+      }
+
+      // Rosy cheeks & smile
+      px(hx + 1, eyeY + 1, 2, 1, '#fda4af');
+      px(hx + sp.headW - 3, eyeY + 1, 2, 1, '#fda4af');
+      px(hx + Math.floor(sp.headW / 2) - 1, eyeY + 2, 2, 1, '#be123c');
+
+      // Accessories
+      if (child.accessory === 'lazo') {
+        px(hx + sp.headW - 4, hy - 3, 5, 2, '#ec4899');
+        px(hx + sp.headW - 2, hy - 2, 1, 1, '#fbcfe8');
+      } else if (child.accessory === 'gafas') {
+        px(hx + 1, eyeY - 2, 4, 3, '#1e293b');
+        px(hx + 2, eyeY - 1, 2, 1, '#bae6fd');
+        px(hx + sp.headW - 5, eyeY - 2, 4, 3, '#1e293b');
+        px(hx + sp.headW - 4, eyeY - 1, 2, 1, '#bae6fd');
+        px(hx + 5, eyeY - 1, sp.headW - 10, 1, '#1e293b');
+      } else if (child.accessory === 'gorra') {
+        px(hx - 1, hy - 3, sp.headW + 2, 4, '#2563eb');
+        px(hx + 2, hy, sp.headW, 2, '#1d4ed8');
+      } else if (child.accessory === 'audifonos') {
+        px(hx - 2, hy - 2, sp.headW + 4, 2, '#334155');
+        px(hx - 2, hy + 2, 2, 5, '#ef4444');
+        px(hx + sp.headW, hy + 2, 2, 5, '#ef4444');
+      } else if (child.accessory === 'flor') {
+        px(hx + 1, hy - 2, 3, 3, '#facc15');
+        px(hx + 2, hy - 1, 1, 1, '#fff');
+      } else if (child.accessory === 'corona') {
+        px(hx + 2, hy - 4, sp.headW - 4, 3, '#facc15');
+        px(hx + 2, hy - 5, 1, 1, '#facc15');
+        px(hx + Math.floor(sp.headW / 2), hy - 5, 1, 1, '#facc15');
+        px(hx + sp.headW - 3, hy - 5, 1, 1, '#facc15');
+      }
+    }
+
+    // 2-frame animation loop
+    setInterval(() => {
+      state.animFrame = state.animFrame === 0 ? 1 : 0;
+      const canvas = document.getElementById('pixel-avatar-canvas');
+      if (canvas && state.activeTab === 'inicio') {
+        const child = getSelectedChild();
+        if (child) {
+          const m = state.previewMonths !== null ? state.previewMonths : getExactAge(child.dob).totalMonths;
+          drawPixelAvatar(canvas, child, m, state.animFrame);
+        }
+      }
+    }, 650);
+
+    // =========================================================================
+    // 7. SVG WHO GROWTH CHART RENDERER
+    // =========================================================================
+    function renderWHOChartSVG(type, child, measurements, maxMonths) {
+      const sex = child.sex === 'boy' ? 'boy' : 'girl';
+      const rows = WHO_DATA[sex][type].filter(r => r[0] <= maxMonths);
+      const W = 360, H = 220;
+      const pad = { top: 18, right: 16, bottom: 28, left: 36 };
+      const innerW = W - pad.left - pad.right;
+      const innerH = H - pad.top - pad.bottom;
+
+      const maxVal = type === 'weight'
+        ? (maxMonths === 60 ? 28 : 50)
+        : (maxMonths === 60 ? 125 : 158);
+      const minVal = type === 'weight' ? 0 : 40;
+
+      const xScale = m => pad.left + (m / maxMonths) * innerW;
+      const yScale = v => pad.top + innerH - ((v - minVal) / (maxVal - minVal)) * innerH;
+
+      const pathFor = (idx) => rows.map((r, i) => `${i === 0 ? 'M' : 'L'}${xScale(r[0]).toFixed(1)},${yScale(r[idx]).toFixed(1)}`).join(' ');
+
+      const bandPath = (topIdx, botIdx) => {
+        const top = rows.map((r, i) => `${i === 0 ? 'M' : 'L'}${xScale(r[0]).toFixed(1)},${yScale(r[topIdx]).toFixed(1)}`).join(' ');
+        const bot = [...rows].reverse().map(r => `L${xScale(r[0]).toFixed(1)},${yScale(r[botIdx]).toFixed(1)}`).join(' ');
+        return `${top} ${bot} Z`;
+      };
+
+      // Grid lines
+      const yTicks = type === 'weight'
+        ? (maxMonths === 60 ? [0, 5, 10, 15, 20, 25] : [0, 10, 20, 30, 40, 50])
+        : (maxMonths === 60 ? [40, 60, 80, 100, 120] : [40, 60, 80, 100, 120, 140]);
+      const xStep = maxMonths === 60 ? 12 : 24;
+      const xTicks = [];
+      for (let m = 0; m <= maxMonths; m += xStep) xTicks.push(m);
+
+      // Child points
+      const pts = measurements
+        .filter(ms => ms[type] != null && !isNaN(ms[type]))
+        .map(ms => {
+          const ageM = getExactAge(child.dob, parseDateLocal(ms.date)).totalMonths;
+          return { ...ms, ageM, val: Number(ms[type]) };
+        })
+        .filter(p => p.ageM >= 0 && p.ageM <= maxMonths)
+        .sort((a, b) => a.ageM - b.ageM);
+
+      const childLine = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xScale(p.ageM).toFixed(1)},${yScale(p.val).toFixed(1)}`).join(' ');
+
+      return `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto select-none">
+          <!-- Shaded bands -->
+          <path d="${bandPath(5, 1)}" fill="#fef3c7" opacity="0.45"/>
+          <path d="${bandPath(4, 2)}" fill="#d1fae5" opacity="0.55"/>
+
+          <!-- Grid lines -->
+          ${yTicks.map(v => `
+            <line x1="${pad.left}" y1="${yScale(v)}" x2="${W - pad.right}" y2="${yScale(v)}" stroke="#e7e5e4" stroke-dasharray="3 3" stroke-width="1"/>
+            <text x="${pad.left - 6}" y="${yScale(v) + 3}" text-anchor="end" font-size="9" fill="#78716c">${v}</text>
+          `).join('')}
+          ${xTicks.map(m => `
+            <line x1="${xScale(m)}" y1="${pad.top}" x2="${xScale(m)}" y2="${H - pad.bottom}" stroke="#f5f5f4" stroke-width="1"/>
+            <text x="${xScale(m)}" y="${H - 10}" text-anchor="middle" font-size="9" fill="#78716c">${m === 0 ? '0' : (m / 12) + 'a'}</text>
+          `).join('')}
+
+          <!-- WHO curves -->
+          <path d="${pathFor(5)}" fill="none" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3 2"/>
+          <path d="${pathFor(4)}" fill="none" stroke="#10b981" stroke-width="1" stroke-dasharray="2 2"/>
+          <path d="${pathFor(3)}" fill="none" stroke="#059669" stroke-width="1.8"/>
+          <path d="${pathFor(2)}" fill="none" stroke="#10b981" stroke-width="1" stroke-dasharray="2 2"/>
+          <path d="${pathFor(1)}" fill="none" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3 2"/>
+
+          <!-- Child data line -->
+          ${pts.length > 1 ? `<path d="${childLine}" fill="none" stroke="${child.accent}" stroke-width="2.6" stroke-linecap="round"/>` : ''}
+
+          <!-- Child data points -->
+          ${pts.map(p => `
+            <g class="cursor-pointer" onclick="app.toastMeasurement('${p.date}', '${p.val}${type === 'weight' ? ' kg' : ' cm'}', '${p.ageM.toFixed(1)} meses')">
+              <circle cx="${xScale(p.ageM)}" cy="${yScale(p.val)}" r="5" fill="${child.accent}" stroke="#fff" stroke-width="2"/>
+            </g>
+          `).join('')}
+
+          <!-- Unit label -->
+          <text x="${pad.left + 4}" y="${pad.top + 8}" font-size="9" font-weight="700" fill="#57534e">${type === 'weight' ? 'kg' : 'cm'}</text>
+        </svg>
+      `;
+    }
+
+    // =========================================================================
+    // 8. RENDER FUNCTIONS
+    // =========================================================================
+    function renderChildTabs() {
+      const container = document.getElementById('child-tabs');
+      container.innerHTML = state.children.map(c => {
+        const active = c.id === state.selectedChildId;
+        return `
+          <button onclick="app.selectChild('${c.id}')"
+            class="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold border transition active:scale-95"
+            style="${active
+              ? `background:${c.accent}; color:#fff; border-color:${c.accent}; box-shadow:0 3px 10px -2px ${c.accent}66;`
+              : `background:#fff; color:#57534e; border-color:#e7e5e4;`}">
+            <span class="w-2 h-2 rounded-full" style="background:${active ? '#fff' : c.accent}"></span>
+            ${c.shortName}
+          </button>
+        `;
+      }).join('') + `
+        <button onclick="app.openChildModal()" class="shrink-0 flex items-center gap-1 px-3 py-2 rounded-2xl text-xs font-bold bg-stone-100 text-stone-700 border border-dashed border-stone-300 hover:bg-stone-200 active:scale-95 transition">
+          + Agregar
+        </button>
+      `;
+    }
+
+    function renderAlertBanner() {
+      const banner = document.getElementById('alert-banner');
+      const badge = document.getElementById('nav-badge-alerts');
+      const todayIso = toIsoDate(todayLocal());
+
+      const due = state.reminders.filter(r => !r.done && r.date && r.date <= todayIso);
+      if (due.length > 0) {
+        banner.classList.remove('hidden');
+        badge.classList.remove('hidden');
+        badge.textContent = due.length;
+        const first = due[0];
+        document.getElementById('alert-banner-title').textContent =
+          due.length === 1 ? `Alerta pendiente: ${first.title}` : `Tienes ${due.length} alertas para hoy o vencidas`;
+        document.getElementById('alert-banner-sub').textContent =
+          `${first.category} • ${first.date} ${first.time || ''}`;
+      } else {
+        banner.classList.add('hidden');
+        badge.classList.add('hidden');
+      }
+    }
+
+    function renderInicio() {
+      const child = getSelectedChild();
+      if (!child) return;
+      const realAge = getExactAge(child.dob);
+      const displayMonths = state.previewMonths !== null ? state.previewMonths : realAge.totalMonths;
+      const stage = getStageForMonths(displayMonths);
+      const isPreview = state.previewMonths !== null;
+
+      const childMeas = state.measurements
+        .filter(m => m.childId === child.id)
+        .sort((a, b) => b.date.localeCompare(a.date));
+      const latest = childMeas[0];
+
+      const todayIso = toIsoDate(todayLocal());
+      const nextRem = state.reminders
+        .filter(r => !r.done && (r.childId === child.id || r.childId === 'all') && r.date >= todayIso)
+        .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))[0];
+
+      const bday = isBirthdayWeek(child.dob);
+
+      document.getElementById('tab-inicio').innerHTML = `
+        <!-- Hero Pixel Art Card -->
+        <div class="bg-white rounded-3xl p-4 border border-stone-200/80 pixel-card text-center relative overflow-hidden">
+          ${bday ? `<div class="mb-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">🎂 ¡Feliz cumpleaños, ${child.shortName}!</div>` : ''}
+
+          <div class="flex items-center justify-between mb-2">
+            <span class="font-pixel text-[10px] px-2 py-1 rounded-lg bg-stone-100 text-stone-700">${stage.badge} • ${stage.name}</span>
+            <button onclick="app.openChildModal('${child.id}')" class="text-[11px] font-semibold text-stone-500 hover:text-stone-800 px-2 py-1 rounded-lg bg-stone-50 border border-stone-200 active:scale-95 transition">
+              ✏️ Editar
+            </button>
+          </div>
+
+          <h2 class="text-lg font-extrabold text-stone-900 leading-tight">${child.name}</h2>
+          <p class="text-xs text-stone-500 mb-3">
+            ${formatAgeText(realAge)} • Nació el ${child.dob}
+          </p>
+          ${child.dobNote ? `<p class="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1 inline-block mb-3">ℹ️ ${child.dobNote}</p>` : ''}
+
+          <!-- Pixel Canvas Container -->
+          <div class="relative mx-auto w-[220px] h-[220px] rounded-3xl overflow-hidden border-4 border-stone-100 shadow-inner mb-3" style="border-color:${child.accent}33">
+            <canvas id="pixel-avatar-canvas" width="48" height="48" class="w-full h-full pixelated block"></canvas>
+            ${isPreview ? `<span class="absolute top-2 left-2 bg-stone-900/80 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">Vista previa</span>` : ''}
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="flex items-center justify-center gap-2 mb-3">
+            <button onclick="app.openCustomizeModal('${child.id}')" class="px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm active:scale-95 transition" style="background:${child.accent}">
+              🎨 Personalizar
+            </button>
+            <button onclick="app.switchTab('oms')" class="px-4 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 active:scale-95 transition">
+              📏 Registrar peso/talla
+            </button>
+          </div>
+
+          <!-- Time Machine Slider -->
+          <div class="bg-stone-50 rounded-2xl p-3 border border-stone-200/70 text-left">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-bold text-stone-700">🕰️ Máquina del tiempo</span>
+              <span class="text-[11px] font-pixel text-stone-600">${Math.floor(displayMonths / 12)}a ${Math.floor(displayMonths % 12)}m</span>
+            </div>
+            <input type="range" min="0" max="216" value="${Math.min(216, Math.round(displayMonths))}"
+              class="w-full time-slider" style="--accent:${child.accent}"
+              oninput="app.setPreviewMonths(Number(this.value))" />
+            <div class="flex items-center justify-between mt-1.5 text-[10px] text-stone-400">
+              <span>0m</span>
+              ${isPreview
+                ? `<button onclick="app.setPreviewMonths(null)" class="text-xs font-bold text-emerald-600 underline">Volver a edad real</button>`
+                : `<span>Desliza para ver su evolución</span>`}
+              <span>18a</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Summary Cards Grid -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-white rounded-2xl p-3.5 border border-stone-200/80 pixel-card">
+            <p class="text-[11px] font-semibold text-stone-400 mb-0.5">Último peso</p>
+            <p class="text-xl font-extrabold text-stone-900">${latest && latest.weight ? latest.weight + ' kg' : '—'}</p>
+            <p class="text-[10px] text-stone-500">${latest ? latest.date : 'Sin datos aún'}</p>
+          </div>
+          <div class="bg-white rounded-2xl p-3.5 border border-stone-200/80 pixel-card">
+            <p class="text-[11px] font-semibold text-stone-400 mb-0.5">Última talla</p>
+            <p class="text-xl font-extrabold text-stone-900">${latest && latest.height ? latest.height + ' cm' : '—'}</p>
+            <p class="text-[10px] text-stone-500">${latest ? latest.date : 'Sin datos aún'}</p>
+          </div>
+        </div>
+
+        <!-- Next Alert Card -->
+        <div class="bg-white rounded-2xl p-3.5 border border-stone-200/80 pixel-card flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-lg shrink-0">🔔</div>
+            <div class="min-w-0">
+              <p class="text-[11px] font-semibold text-stone-400">Próxima alerta</p>
+              <p class="text-xs font-bold text-stone-800 truncate">${nextRem ? nextRem.title : 'Sin recordatorios próximos'}</p>
+              <p class="text-[10px] text-stone-500 truncate">${nextRem ? `${nextRem.category} • ${nextRem.date} ${nextRem.time || ''}` : 'Toca + para crear una cita'}</p>
+            </div>
+          </div>
+          <button onclick="app.openReminderModal()" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold bg-stone-900 text-white active:scale-95 transition">+ Alerta</button>
+        </div>
+      `;
+
+      // Initial canvas paint
+      const canvas = document.getElementById('pixel-avatar-canvas');
+      if (canvas) drawPixelAvatar(canvas, child, displayMonths, state.animFrame);
+    }
+
+    function renderOMS() {
+      const child = getSelectedChild();
+      if (!child) return;
+      const meas = state.measurements
+        .filter(m => m.childId === child.id)
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      const sexKey = child.sex === 'boy' ? 'boy' : 'girl';
+
+      document.getElementById('tab-oms').innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold text-stone-900">Curva OMS • ${child.shortName}</h2>
+            <p class="text-[11px] text-stone-500">${child.sex === 'boy' ? 'Referencia Niños' : 'Referencia Niñas'} (${meas.length} mediciones)</p>
+          </div>
+          <button onclick="app.openMeasurementModal()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm active:scale-95 transition" style="background:${child.accent}">
+            + Medición
+          </button>
+        </div>
+
+        <!-- Range Selector -->
+        <div class="grid grid-cols-2 gap-1.5 bg-stone-200/70 p-1 rounded-2xl">
+          <button onclick="app.setOMSRange(60)" class="py-1.5 rounded-xl text-xs font-bold transition ${state.omsRange === 60 ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-600'}">0–5 años (Patrón OMS)</button>
+          <button onclick="app.setOMSRange(120)" class="py-1.5 rounded-xl text-xs font-bold transition ${state.omsRange === 120 ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-600'}">0–10 años (Ref. OMS)</button>
+        </div>
+
+        <!-- Weight Chart -->
+        <div class="bg-white rounded-3xl p-4 border border-stone-200/80 pixel-card">
+          <div class="flex items-center justify-between mb-1">
+            <h3 class="text-xs font-extrabold text-stone-800">⚖️ Peso para la edad (kg)</h3>
+            <div class="flex items-center gap-2 text-[9px] text-stone-500">
+              <span class="flex items-center gap-1"><span class="w-2 h-0.5 bg-emerald-600 inline-block"></span>P50</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-0.5 bg-amber-500 inline-block"></span>±2DE</span>
+            </div>
+          </div>
+          ${renderWHOChartSVG('weight', child, meas, state.omsRange)}
+        </div>
+
+        <!-- Height Chart -->
+        <div class="bg-white rounded-3xl p-4 border border-stone-200/80 pixel-card">
+          <div class="flex items-center justify-between mb-1">
+            <h3 class="text-xs font-extrabold text-stone-800">📏 Talla para la edad (cm)</h3>
+            <div class="flex items-center gap-2 text-[9px] text-stone-500">
+              <span class="flex items-center gap-1"><span class="w-2 h-0.5 bg-emerald-600 inline-block"></span>P50</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-0.5 bg-amber-500 inline-block"></span>±2DE</span>
+            </div>
+          </div>
+          ${renderWHOChartSVG('height', child, meas, state.omsRange)}
+        </div>
+
+        <!-- Empty State or History Table -->
+        ${meas.length === 0 ? `
+          <div class="bg-white rounded-3xl p-5 border border-dashed border-stone-300 text-center">
+            <div class="text-3xl mb-2">📊</div>
+            <h3 class="text-sm font-bold text-stone-800 mb-1">Aún no hay mediciones para ${child.shortName}</h3>
+            <p class="text-xs text-stone-500 mb-4">Agrega su peso y talla de su último control pediátrico para ver su posición en la curva OMS.</p>
+            <div class="flex flex-col sm:flex-row gap-2 justify-center">
+              <button onclick="app.openMeasurementModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-sm" style="background:${child.accent}">Agregar primera medición</button>
+              <button onclick="app.loadSampleMeasurements('${child.id}')" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-stone-100 text-stone-700">Probar con datos de ejemplo</button>
+            </div>
+          </div>
+        ` : `
+          <div class="bg-white rounded-3xl p-4 border border-stone-200/80 pixel-card">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-xs font-extrabold text-stone-800">Historial de mediciones</h3>
+              <button onclick="app.clearChildMeasurements('${child.id}')" class="text-[10px] font-bold text-rose-500 hover:underline">Borrar todo</button>
+            </div>
+            <div class="space-y-2.5">
+              ${meas.map(m => {
+                const ageM = getExactAge(child.dob, parseDateLocal(m.date)).totalMonths;
+                const wClass = classifyWHO(m.weight, WHO_DATA[sexKey].weight, ageM);
+                const hClass = classifyWHO(m.height, WHO_DATA[sexKey].height, ageM);
+                return `
+                  <div class="flex items-start justify-between gap-2 p-2.5 rounded-2xl bg-stone-50 border border-stone-200/70">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-xs font-bold text-stone-900">${m.date}</span>
+                        <span class="text-[10px] font-semibold text-stone-500">${Math.floor(ageM)} meses</span>
+                      </div>
+                      <div class="flex items-center gap-2 mt-1 flex-wrap">
+                        ${m.weight ? `<span class="text-xs font-bold text-stone-800">${m.weight} kg</span> <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-md ${wClass.color}">${wClass.label}</span>` : ''}
+                        ${m.height ? `<span class="text-xs font-bold text-stone-800">${m.height} cm</span> <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-md ${hClass.color}">${hClass.label}</span>` : ''}
+                      </div>
+                      ${m.note ? `<p class="text-[10px] text-stone-500 mt-1">${m.note}</p>` : ''}
+                      ${m.author ? `<p class="text-[9px] text-stone-400 mt-0.5">Por ${m.author}</p>` : ''}
+                    </div>
+                    <button onclick="app.deleteMeasurement('${m.id}')" class="p-1.5 text-stone-400 hover:text-rose-500 transition" title="Eliminar">🗑️</button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `}
+
+        <p class="text-[10px] text-stone-400 text-center px-2 leading-relaxed">
+          Curvas referenciales aproximadas basadas en los patrones OMS (2006/2007). Para evaluación clínica oficial y puntajes Z exactos, contraste con las tablas LMS oficiales de la OMS o su pediatra.
+        </p>
+      `;
+    }
+
+    function renderRecordatorios() {
+      const child = getSelectedChild();
+      const todayIso = toIsoDate(todayLocal());
+
+      let list = [...state.reminders];
+      if (state.reminderFilterChild === 'current' && child) {
+        list = list.filter(r => r.childId === child.id || r.childId === 'all');
+      }
+      if (state.reminderFilterCat !== 'Todas') {
+        list = list.filter(r => r.category === state.reminderFilterCat);
+      }
+      list.sort((a, b) => {
+        if (a.done !== b.done) return a.done ? 1 : -1;
+        return (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''));
+      });
+
+      document.getElementById('tab-recordatorios').innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold text-stone-900">Recordatorios y Alertas</h2>
+            <p class="text-[11px] text-stone-500">Citas médicas, vacunas y colegio</p>
+          </div>
+          <button onclick="app.openReminderModal()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-900 text-white shadow-sm active:scale-95 transition">
+            + Nuevo
+          </button>
+        </div>
+
+        <!-- Notification Controls -->
+        <div class="flex items-center gap-2">
+          <button onclick="app.requestNotificationPermission()" class="flex-1 py-2 px-3 rounded-xl bg-white border border-stone-200 text-xs font-semibold text-stone-700 active:scale-95 transition">
+            🔔 Activar notificaciones
+          </button>
+          <button onclick="app.testNotification()" class="py-2 px-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 active:scale-95 transition">
+            Probar alerta
+          </button>
+        </div>
+
+        <!-- Filter Pills -->
+        <div class="flex items-center gap-2">
+          <button onclick="app.setReminderChildFilter('current')" class="px-3 py-1.5 rounded-xl text-xs font-bold ${state.reminderFilterChild === 'current' ? 'bg-stone-900 text-white' : 'bg-white border border-stone-200 text-stone-600'}">
+            Solo ${child ? child.shortName : ''}
+          </button>
+          <button onclick="app.setReminderChildFilter('all')" class="px-3 py-1.5 rounded-xl text-xs font-bold ${state.reminderFilterChild === 'all' ? 'bg-stone-900 text-white' : 'bg-white border border-stone-200 text-stone-600'}">
+            Todos/as
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          ${['Todas', ...REMINDER_CATEGORIES.map(c => c.id)].map(cat => `
+            <button onclick="app.setReminderCatFilter('${cat}')" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${state.reminderFilterCat === cat ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-stone-600 border-stone-200'}">
+              ${cat}
+            </button>
+          `).join('')}
+        </div>
+
+        <!-- List -->
+        ${list.length === 0 ? `
+          <div class="bg-white rounded-3xl p-6 border border-dashed border-stone-300 text-center">
+            <div class="text-3xl mb-2">🗓️</div>
+            <p class="text-sm font-bold text-stone-800 mb-1">Sin recordatorios en esta vista</p>
+            <p class="text-xs text-stone-500">Crea citas médicas, controles o eventos escolares para que mamá y papá los vean en tiempo real.</p>
+          </div>
+        ` : `
+          <div class="space-y-2.5">
+            ${list.map(r => {
+              const cat = REMINDER_CATEGORIES.find(c => c.id === r.category) || REMINDER_CATEGORIES[5];
+              const targetChild = r.childId === 'all' ? 'Todas/os' : (state.children.find(c => c.id === r.childId)?.shortName || 'Hijo/a');
+              let statusBadge = '';
+              if (r.done) statusBadge = `<span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-600">Completado</span>`;
+              else if (r.date < todayIso) statusBadge = `<span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">Vencido</span>`;
+              else if (r.date === todayIso) statusBadge = `<span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Hoy</span>`;
+              else statusBadge = `<span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700">Próximo</span>`;
+
+              return `
+                <div class="bg-white rounded-2xl p-3.5 border border-stone-200/80 pixel-card ${r.done ? 'opacity-65' : ''}">
+                  <div class="flex items-start gap-3">
+                    <input type="checkbox" ${r.done ? 'checked' : ''} onchange="app.toggleReminderDone('${r.id}')" class="mt-1 w-5 h-5 rounded-md accent-emerald-600 shrink-0 cursor-pointer" />
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center justify-between gap-2 mb-1">
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${cat.color}">${cat.icon} ${r.category}</span>
+                        ${statusBadge}
+                      </div>
+                      <h4 class="text-sm font-bold text-stone-900 ${r.done ? 'line-through' : ''}">${r.title}</h4>
+                      <p class="text-[11px] text-stone-500 mt-0.5">
+                        👧 ${targetChild} • 📅 ${r.date} ${r.time ? '⏰ ' + r.time : ''}
+                      </p>
+                      ${r.notes ? `<p class="text-[11px] text-stone-600 mt-1 bg-stone-50 rounded-xl px-2.5 py-1.5">${r.notes}</p>` : ''}
+                      <div class="flex items-center gap-2 mt-2.5">
+                        <button onclick="app.downloadICS('${r.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10px] font-bold active:scale-95 transition">
+                          📲 Calendario (.ics)
+                        </button>
+                        <button onclick="app.openReminderModal('${r.id}')" class="px-2.5 py-1 rounded-lg bg-stone-100 text-stone-600 text-[10px] font-bold">Editar</button>
+                        <button onclick="app.deleteReminder('${r.id}')" class="ml-auto text-stone-400 hover:text-rose-500 text-xs p-1">🗑️</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
+      `;
+    }
+
+    function renderFamilia() {
+      document.getElementById('tab-familia').innerHTML = `
+        <h2 class="text-base font-extrabold text-stone-900">Sala Familiar y Sincronización</h2>
+
+        <!-- User Name -->
+        <div class="bg-white rounded-3xl p-4 border border-stone-200/80 pixel-card space-y-2">
+          <label class="text-xs font-bold text-stone-700 block">Tu nombre en este celular</label>
+          <div class="flex gap-2">
+            <input id="input-username" type="text" value="${state.userName}" placeholder="Ej. Papá / Mamá" class="flex-1 px-3 py-2 rounded-xl border border-stone-200 text-sm focus:outline-none focus:border-emerald-500" />
+            <button onclick="app.saveUserName()" class="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold active:scale-95 transition">Guardar</button>
+          </div>
+          <p class="text-[10px] text-stone-400">Sirve para firmar cada medición o recordatorio que agregues.</p>
+        </div>
+
+        <!-- Family Code -->
+        <div class="bg-white rounded-3xl p-4 border border-stone-200/80 pixel-card space-y-3">
+          <div>
+            <p class="text-xs font-bold text-stone-700 mb-1">Código de Familia</p>
+            <p class="text-[11px] text-stone-500 mb-2">Usa el mismo código en el celular de mamá y papá para ver todo sincronizado en tiempo real.</p>
+            <div class="flex items-center gap-2 bg-stone-50 border border-stone-200 rounded-2xl p-2.5">
+              <span class="font-pixel text-sm text-emerald-700 flex-1 text-center tracking-wider">${state.familyCode}</span>
+              <button onclick="app.copyFamilyCode()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold active:scale-95 transition">Copiar</button>
+            </div>
+          </div>
+          <div class="pt-2 border-t border-stone-100">
+            <label class="text-[11px] font-semibold text-stone-600 block mb-1.5">Unirse a otro código de familia:</label>
+            <div class="flex gap-2">
+              <input id="input-join-code" type="text" placeholder="Ej. FAM-ABC-123" class="flex-1 px-3 py-2 rounded-xl border border-stone-200 text-xs uppercase focus:outline-none focus:border-emerald-500" />
+              <button onclick="app.joinFamilyCode()" class="px-3.5 py-2 rounded-xl bg-stone-100 text-stone-800 text-xs font-bold active:scale-95 transition">Unirse</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Backup JSON -->
+        <div class="bg-white rounded-3xl p-4 border border-stone-200/80 pixel-card space-y-2.5">
+          <h3 class="text-xs font-extrabold text-stone-800">💾 Respaldo de datos (JSON)</h3>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="app.exportJSON()" class="py-2.5 px-3 rounded-xl bg-stone-900 text-white text-xs font-bold active:scale-95 transition">Exportar respaldo</button>
+            <label class="py-2.5 px-3 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold text-center cursor-pointer active:scale-95 transition">
+              Importar respaldo
+              <input type="file" accept=".json" class="hidden" onchange="app.importJSON(event)" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Android Guide -->
+        <div class="bg-gradient-to-br from-emerald-50 to-orange-50 rounded-3xl p-4 border border-emerald-200/60 space-y-2">
+          <h3 class="text-xs font-extrabold text-stone-800">📱 Cómo usarla como app en Android</h3>
+          <ol class="text-[11px] text-stone-600 space-y-1 list-decimal list-inside leading-relaxed">
+            <li>Abre CrecePixel en <strong>Google Chrome</strong> desde tu celular.</li>
+            <li>Toca el menú de los tres puntos (<strong>⋮</strong>) arriba a la derecha.</li>
+            <li>Selecciona <strong>"Agregar a la pantalla principal"</strong> o <strong>"Instalar app"</strong>.</li>
+            <li>¡Listo! Tendrás el ícono de CrecePixel como una app nativa junto a tus demás apps.</li>
+          </ol>
+        </div>
+      `;
+    }
+
+    function renderAll() {
+      renderChildTabs();
+      renderAlertBanner();
+      updateSyncUI();
+
+      // Update bottom nav active state
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isAct = btn.dataset.nav === state.activeTab;
+        btn.className = `nav-btn relative flex flex-col items-center justify-center gap-1 rounded-xl transition ${isAct ? 'text-emerald-600' : 'text-stone-400'}`;
+      });
+
+      ['inicio', 'oms', 'recordatorios', 'familia'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', state.activeTab !== t);
+      });
+
+      if (state.activeTab === 'inicio') renderInicio();
+      if (state.activeTab === 'oms') renderOMS();
+      if (state.activeTab === 'recordatorios') renderRecordatorios();
+      if (state.activeTab === 'familia') renderFamilia();
+    }
+
+    // =========================================================================
+    // 9. MODALS & ACTIONS (Exposed globally on window.app)
+    // =========================================================================
+    window.app = {
+      switchTab(tab) {
+        state.activeTab = tab;
+        renderAll();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      },
+
+      selectChild(id) {
+        state.selectedChildId = id;
+        state.previewMonths = null;
+        renderAll();
+      },
+
+      setPreviewMonths(m) {
+        state.previewMonths = m;
+        renderInicio();
+      },
+
+      setOMSRange(r) {
+        state.omsRange = r;
+        renderOMS();
+      },
+
+      setReminderChildFilter(f) {
+        state.reminderFilterChild = f;
+        renderRecordatorios();
+      },
+
+      setReminderCatFilter(c) {
+        state.reminderFilterCat = c;
+        renderRecordatorios();
+      },
+
+      toastMeasurement(date, val, age) {
+        showToast(`${date} (${age}): ${val}`, 'info');
+      },
+
+      closeConfirm() {
+        document.getElementById('confirm-root').classList.add('hidden');
+      },
+
+      // Add / Edit Child
+      openChildModal(editId = null) {
+        const existing = editId ? state.children.find(c => c.id === editId) : null;
+        const c = existing || {
+          name: '', shortName: '', dob: toIsoDate(todayLocal()), dobNote: '',
+          sex: 'girl', accent: '#3b82f6', skin: 'warm_light', hairColor: 'dark_brown',
+          hairStyle: 'corto', outfitColor: '#3b82f6', accessory: 'ninguno'
+        };
+        openModal(`
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-extrabold text-stone-900 text-base">${existing ? 'Editar perfil' : 'Agregar hijo/a'}</h3>
+            <button onclick="document.getElementById('modal-root').classList.add('hidden')" class="text-stone-400 text-xl font-bold px-2">×</button>
+          </div>
+          <form onsubmit="app.saveChild(event, '${existing ? existing.id : ''}')" class="space-y-3">
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1">Nombre completo</label>
+              <input name="name" required value="${c.name}" placeholder="Ej. Mateo Andrés" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"/>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] font-bold text-stone-600 block mb-1">Nombre corto / pestaña</label>
+                <input name="shortName" required value="${c.shortName}" placeholder="Ej. Mateo" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"/>
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-stone-600 block mb-1">Sexo</label>
+                <select name="sex" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm bg-white">
+                  <option value="girl" ${c.sex === 'girl' ? 'selected' : ''}>Niña</option>
+                  <option value="boy" ${c.sex === 'boy' ? 'selected' : ''}>Niño</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1">Fecha de nacimiento</label>
+              <input name="dob" type="date" required value="${c.dob}" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"/>
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1">Color de acento</label>
+              <div class="flex gap-2 flex-wrap">
+                ${OUTFIT_COLORS.map(col => `
+                  <label class="cursor-pointer">
+                    <input type="radio" name="accent" value="${col}" ${c.accent === col ? 'checked' : ''} class="peer hidden"/>
+                    <span class="block w-7 h-7 rounded-full border-2 border-transparent peer-checked:border-stone-900 peer-checked:scale-110 transition" style="background:${col}"></span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+            <div class="pt-2 flex gap-2">
+              ${existing && state.children.length > 1 ? `<button type="button" onclick="app.deleteChild('${existing.id}')" class="px-3 py-2.5 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold">Eliminar</button>` : ''}
+              <button type="submit" class="flex-1 py-2.5 rounded-xl bg-stone-900 text-white text-sm font-bold active:scale-95 transition">Guardar perfil</button>
+            </div>
+          </form>
+        `);
+      },
+
+      saveChild(e, editId) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const accent = fd.get('accent') || '#10b981';
+        if (editId) {
+          const idx = state.children.findIndex(c => c.id === editId);
+          if (idx >= 0) {
+            state.children[idx] = {
+              ...state.children[idx],
+              name: fd.get('name').trim(),
+              shortName: fd.get('shortName').trim(),
+              dob: fd.get('dob'),
+              dobNote: '',
+              sex: fd.get('sex'),
+              accent
+            };
+          }
+          showToast('Perfil actualizado');
+        } else {
+          const newId = 'child_' + Date.now();
+          state.children.push({
+            id: newId,
+            name: fd.get('name').trim(),
+            shortName: fd.get('shortName').trim(),
+            dob: fd.get('dob'),
+            dobNote: '',
+            sex: fd.get('sex'),
+            accent,
+            skin: 'warm_light',
+            hairColor: 'dark_brown',
+            hairStyle: fd.get('sex') === 'boy' ? 'corto' : 'bob',
+            outfitColor: accent,
+            accessory: 'ninguno'
+          });
+          state.selectedChildId = newId;
+          showToast('¡Nuevo perfil agregado!');
+        }
+        closeModal();
+        renderAll();
+        pushToCloud();
+      },
+
+      deleteChild(id) {
+        showConfirm('Eliminar perfil', 'Se eliminará este perfil y sus datos asociados.', () => {
+          state.children = state.children.filter(c => c.id !== id);
+          state.measurements = state.measurements.filter(m => m.childId !== id);
+          state.reminders = state.reminders.filter(r => r.childId !== id);
+          state.selectedChildId = state.children[0].id;
+          closeModal();
+          renderAll();
+          pushToCloud();
+          showToast('Perfil eliminado');
+        });
+      },
+
+      // Customize Avatar
+      openCustomizeModal(childId) {
+        const c = state.children.find(x => x.id === childId);
+        if (!c) return;
+        openModal(`
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-extrabold text-stone-900 text-base">Personalizar avatar • ${c.shortName}</h3>
+            <button onclick="document.getElementById('modal-root').classList.add('hidden')" class="text-stone-400 text-xl font-bold px-2">×</button>
+          </div>
+          <form onsubmit="app.saveCustomization(event, '${c.id}')" class="space-y-3">
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1.5">Tono de piel</label>
+              <div class="flex gap-2">
+                ${SKIN_TONES.map(s => `
+                  <label class="cursor-pointer">
+                    <input type="radio" name="skin" value="${s.id}" ${c.skin === s.id ? 'checked' : ''} class="peer hidden"/>
+                    <span class="block w-8 h-8 rounded-full border-2 border-stone-200 peer-checked:border-stone-900 peer-checked:scale-110 transition" style="background:${s.color}" title="${s.label}"></span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1.5">Color de cabello</label>
+              <div class="flex gap-2 flex-wrap">
+                ${HAIR_COLORS.map(h => `
+                  <label class="cursor-pointer">
+                    <input type="radio" name="hairColor" value="${h.id}" ${c.hairColor === h.id ? 'checked' : ''} class="peer hidden"/>
+                    <span class="block w-8 h-8 rounded-full border-2 border-stone-200 peer-checked:border-stone-900 peer-checked:scale-110 transition" style="background:${h.color}" title="${h.label}"></span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1.5">Peinado</label>
+              <select name="hairStyle" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm bg-white">
+                ${HAIR_STYLES.map(s => `<option value="${s.id}" ${c.hairStyle === s.id ? 'selected' : ''}>${s.label}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1.5">Color de ropa</label>
+              <div class="flex gap-2 flex-wrap">
+                ${OUTFIT_COLORS.map(col => `
+                  <label class="cursor-pointer">
+                    <input type="radio" name="outfitColor" value="${col}" ${c.outfitColor === col ? 'checked' : ''} class="peer hidden"/>
+                    <span class="block w-7 h-7 rounded-full border-2 border-transparent peer-checked:border-stone-900 peer-checked:scale-110 transition" style="background:${col}"></span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1.5">Accesorio</label>
+              <select name="accessory" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm bg-white">
+                ${ACCESSORIES.map(a => `<option value="${a.id}" ${c.accessory === a.id ? 'selected' : ''}>${a.label}</option>`).join('')}
+              </select>
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-stone-900 text-white text-sm font-bold active:scale-95 transition">Aplicar estilo</button>
+          </form>
+        `);
+      },
+
+      saveCustomization(e, childId) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const c = state.children.find(x => x.id === childId);
+        if (c) {
+          c.skin = fd.get('skin');
+          c.hairColor = fd.get('hairColor');
+          c.hairStyle = fd.get('hairStyle');
+          c.outfitColor = fd.get('outfitColor');
+          c.accessory = fd.get('accessory');
+        }
+        closeModal();
+        renderAll();
+        pushToCloud();
+        showToast('Avatar actualizado');
+      },
+
+      // Measurements
+      openMeasurementModal() {
+        const child = getSelectedChild();
+        openModal(`
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-extrabold text-stone-900 text-base">Nueva medición • ${child.shortName}</h3>
+            <button onclick="document.getElementById('modal-root').classList.add('hidden')" class="text-stone-400 text-xl font-bold px-2">×</button>
+          </div>
+          <form onsubmit="app.saveMeasurement(event)" class="space-y-3">
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1">Fecha</label>
+              <input name="date" type="date" required value="${toIsoDate(todayLocal())}" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"/>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] font-bold text-stone-600 block mb-1">Peso (kg)</label>
+                <input name="weight" type="number" step="0.01" placeholder="Ej. 16.5" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"/>
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-stone-600 block mb-1">Talla (cm)</label>
+                <input name="height" type="number" step="0.1" placeholder="Ej. 105.0" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"/>
+              </div>
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1">Nota (opcional)</label>
+              <input name="note" type="text" placeholder="Ej. Control pediátrico" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"/>
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl text-white text-sm font-bold active:scale-95 transition" style="background:${child.accent}">Guardar medición</button>
+          </form>
+        `);
+      },
+
+      saveMeasurement(e) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const w = fd.get('weight') ? parseFloat(fd.get('weight')) : null;
+        const h = fd.get('height') ? parseFloat(fd.get('height')) : null;
+        if (w == null && h == null) {
+          showToast('Ingresa al menos peso o talla', 'warn');
+          return;
+        }
+        state.measurements.push({
+          id: 'm_' + Date.now(),
+          childId: state.selectedChildId,
+          date: fd.get('date'),
+          weight: w,
+          height: h,
+          note: (fd.get('note') || '').trim(),
+          author: state.userName || 'Familia'
+        });
+        closeModal();
+        renderAll();
+        pushToCloud();
+        showToast('Medición guardada');
+      },
+
+      deleteMeasurement(id) {
+        showConfirm('Eliminar medición', '¿Deseas borrar este registro de peso/talla?', () => {
+          state.measurements = state.measurements.filter(m => m.id !== id);
+          renderAll();
+          pushToCloud();
+          showToast('Medición eliminada');
+        });
+      },
+
+      clearChildMeasurements(childId) {
+        showConfirm('Borrar mediciones', 'Se eliminarán todas las mediciones de este perfil.', () => {
+          state.measurements = state.measurements.filter(m => m.childId !== childId);
+          renderAll();
+          pushToCloud();
+          showToast('Historial borrado');
+        });
+      },
+
+      loadSampleMeasurements(childId) {
+        const child = state.children.find(c => c.id === childId);
+        if (!child) return;
+        const dob = parseDateLocal(child.dob);
+        const sexKey = child.sex === 'boy' ? 'boy' : 'girl';
+        const offsets = [0, 3, 6, 12];
+        const today = todayLocal();
+        offsets.forEach(m => {
+          const d = new Date(dob.getFullYear(), dob.getMonth() + m, dob.getDate());
+          if (d <= today) {
+            const wRef = interpolateWHO(WHO_DATA[sexKey].weight, m)[3];
+            const hRef = interpolateWHO(WHO_DATA[sexKey].height, m)[3];
+            state.measurements.push({
+              id: 'sample_' + m + '_' + Date.now(),
+              childId,
+              date: toIsoDate(d),
+              weight: Number(wRef.toFixed(1)),
+              height: Number(hRef.toFixed(1)),
+              note: 'Dato de ejemplo OMS',
+              author: 'Ejemplo'
+            });
+          }
+        });
+        renderAll();
+        pushToCloud();
+        showToast('Datos de ejemplo cargados', 'info');
+      },
+
+      // Reminders
+      openReminderModal(editId = null) {
+        const existing = editId ? state.reminders.find(r => r.id === editId) : null;
+        const r = existing || {
+          title: '', childId: state.selectedChildId, category: 'Cita médica',
+          date: toIsoDate(todayLocal()), time: '09:00', notifyBefore: '60', repeat: 'once', notes: ''
+        };
+        openModal(`
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-extrabold text-stone-900 text-base">${existing ? 'Editar alerta' : 'Nueva alerta'}</h3>
+            <button onclick="document.getElementById('modal-root').classList.add('hidden')" class="text-stone-400 text-xl font-bold px-2">×</button>
+          </div>
+          <form onsubmit="app.saveReminder(event, '${existing ? existing.id : ''}')" class="space-y-3">
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1">Título</label>
+              <input name="title" required value="${r.title}" placeholder="Ej. Control pediatra" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"/>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] font-bold text-stone-600 block mb-1">Para</label>
+                <select name="childId" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm bg-white">
+                  <option value="all" ${r.childId === 'all' ? 'selected' : ''}>Todas/os</option>
+                  ${state.children.map(c => `<option value="${c.id}" ${r.childId === c.id ? 'selected' : ''}>${c.shortName}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-stone-600 block mb-1">Categoría</label>
+                <select name="category" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm bg-white">
+                  ${REMINDER_CATEGORIES.map(c => `<option value="${c.id}" ${r.category === c.id ? 'selected' : ''}>${c.icon} ${c.id}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] font-bold text-stone-600 block mb-1">Fecha</label>
+                <input name="date" type="date" required value="${r.date}" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"/>
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-stone-600 block mb-1">Hora</label>
+                <input name="time" type="time" value="${r.time || '09:00'}" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"/>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] font-bold text-stone-600 block mb-1">Aviso previo</label>
+                <select name="notifyBefore" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm bg-white">
+                  <option value="15" ${r.notifyBefore === '15' ? 'selected' : ''}>15 min antes</option>
+                  <option value="60" ${r.notifyBefore === '60' ? 'selected' : ''}>1 hora antes</option>
+                  <option value="1440" ${r.notifyBefore === '1440' ? 'selected' : ''}>1 día antes</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-stone-600 block mb-1">Repetición</label>
+                <select name="repeat" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm bg-white">
+                  <option value="once" ${r.repeat === 'once' ? 'selected' : ''}>Una vez</option>
+                  <option value="monthly" ${r.repeat === 'monthly' ? 'selected' : ''}>Mensual</option>
+                  <option value="yearly" ${r.repeat === 'yearly' ? 'selected' : ''}>Anual</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-stone-600 block mb-1">Notas (opcional)</label>
+              <textarea name="notes" rows="2" placeholder="Dirección, pediatra, útiles..." class="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm">${r.notes || ''}</textarea>
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-stone-900 text-white text-sm font-bold active:scale-95 transition">Guardar alerta</button>
+          </form>
+        `);
+      },
+
+      saveReminder(e, editId) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const obj = {
+          id: editId || 'r_' + Date.now(),
+          title: fd.get('title').trim(),
+          childId: fd.get('childId'),
+          category: fd.get('category'),
+          date: fd.get('date'),
+          time: fd.get('time'),
+          notifyBefore: fd.get('notifyBefore'),
+          repeat: fd.get('repeat'),
+          notes: (fd.get('notes') || '').trim(),
+          done: false
+        };
+        if (editId) {
+          const idx = state.reminders.findIndex(r => r.id === editId);
+          if (idx >= 0) {
+            obj.done = state.reminders[idx].done;
+            state.reminders[idx] = obj;
+          }
+        } else {
+          state.reminders.push(obj);
+        }
+        closeModal();
+        renderAll();
+        pushToCloud();
+        showToast('Recordatorio guardado');
+      },
+
+      toggleReminderDone(id) {
+        const r = state.reminders.find(x => x.id === id);
+        if (r) {
+          r.done = !r.done;
+          renderAll();
+          pushToCloud();
+        }
+      },
+
+      deleteReminder(id) {
+        showConfirm('Eliminar alerta', '¿Deseas borrar este recordatorio?', () => {
+          state.reminders = state.reminders.filter(r => r.id !== id);
+          renderAll();
+          pushToCloud();
+          showToast('Alerta eliminada');
+        });
+      },
+
+      async requestNotificationPermission() {
+        if (!('Notification' in window)) {
+          showToast('Tu navegador no soporta notificaciones', 'warn');
+          return;
+        }
+        const perm = await Notification.requestPermission();
+        if (perm === 'granted') showToast('¡Notificaciones activadas!');
+        else showToast('Permiso no concedido', 'warn');
+      },
+
+      testNotification() {
+        if ('Notification' in window && Notification.permission === 'granted') {
+          new Notification('CrecePixel 🔔', { body: '¡Las alertas de Fátima y Daniela están funcionando!' });
+        } else {
+          showToast('🔔 Alerta de prueba (activa notificaciones para recibirlas fuera)', 'info');
+        }
+      },
+
+      downloadICS(id) {
+        const r = state.reminders.find(x => x.id === id);
+        if (!r) return;
+        const dtStart = r.date.replace(/-/g, '') + 'T' + (r.time || '09:00').replace(':', '') + '00';
+        const ics = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//CrecePixel//Familia//ES',
+          'BEGIN:VEVENT',
+          `UID:${r.id}@crecepixel`,
+          `DTSTART:${dtStart}`,
+          `SUMMARY:${r.category}: ${r.title}`,
+          `DESCRIPTION:${(r.notes || '').replace(/\n/g, ' ')}`,
+          'BEGIN:VALARM',
+          `TRIGGER:-PT${r.notifyBefore || 60}M`,
+          'ACTION:DISPLAY',
+          `DESCRIPTION:${r.title}`,
+          'END:VALARM',
+          'END:VEVENT',
+          'END:VCALENDAR'
+        ].join('\r\n');
+        const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `crecepixel-${r.date}.ics`;
+        a.click();
+        showToast('Archivo .ics descargado para tu calendario');
+      },
+
+      // Family & Sync
+      saveUserName() {
+        const val = document.getElementById('input-username').value.trim();
+        if (val) {
+          state.userName = val;
+          showToast(`Hola, ${val} 👋`);
+          pushToCloud();
+        }
+      },
+
+      copyFamilyCode() {
+        const temp = document.createElement('textarea');
+        temp.value = state.familyCode;
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        temp.remove();
+        showToast('Código copiado al portapapeles');
+      },
+
+      joinFamilyCode() {
+        const val = document.getElementById('input-join-code').value.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        if (!val) return;
+        state.familyCode = val;
+        showToast(`Conectando a ${val}...`, 'info');
+        subscribeToFamily(val);
+        renderAll();
+      },
+
+      exportJSON() {
+        const payload = {
+          familyCode: state.familyCode,
+          children: state.children,
+          measurements: state.measurements,
+          reminders: state.reminders
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `crecepixel-respaldo-${toIsoDate(todayLocal())}.json`;
+        a.click();
+        showToast('Respaldo JSON descargado');
+      },
+
+      importJSON(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const data = JSON.parse(e.target.result);
+            if (Array.isArray(data.children)) state.children = data.children;
+            if (Array.isArray(data.measurements)) state.measurements = data.measurements;
+            if (Array.isArray(data.reminders)) state.reminders = data.reminders;
+            state.selectedChildId = state.children[0]?.id || 'fatima';
+            renderAll();
+            pushToCloud();
+            showToast('Respaldo importado con éxito');
+          } catch (err) {
+            showToast('Archivo JSON inválido', 'error');
+          }
+        };
+        reader.readAsText(file);
+      }
+    };
+
+    // BOOT
+    renderAll();
+    initFirebase();
+  </script>
+</body>
+</html>
