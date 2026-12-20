@@ -519,6 +519,14 @@
       return parts.join(', ');
     }
 
+    function formatShortAge(ageObj) {
+      if (!ageObj) return '';
+      if (ageObj.years === 0 && ageObj.months === 0) return `${ageObj.days}d`;
+      if (ageObj.years === 0) return `${ageObj.months}m`;
+      if (ageObj.months === 0) return `${ageObj.years}a`;
+      return `${ageObj.years}a ${ageObj.months}m`;
+    }
+
     function isBirthdayWeek(dobIso) {
       const dob = parseDateLocal(dobIso);
       const t = todayLocal();
@@ -1131,7 +1139,29 @@
       const childMeas = state.measurements
         .filter(m => m.childId === child.id)
         .sort((a, b) => b.date.localeCompare(a.date));
-      const latest = childMeas[0];
+      const hasValidNum = (v) => v != null && v !== '' && !isNaN(Number(v)) && Number(v) > 0;
+      const latestWeightMeas = childMeas.find(m => hasValidNum(m.weight)) || null;
+      const latestHeightMeas = childMeas.find(m => hasValidNum(m.height)) || null;
+      const sexKey = child.sex === 'boy' ? 'boy' : 'girl';
+
+      const wAge = latestWeightMeas ? getExactAge(child.dob, parseDateLocal(latestWeightMeas.date)) : null;
+      const hAge = latestHeightMeas ? getExactAge(child.dob, parseDateLocal(latestHeightMeas.date)) : null;
+      const wVal = latestWeightMeas ? Number(latestWeightMeas.weight) : null;
+      const hVal = latestHeightMeas ? Number(latestHeightMeas.height) : null;
+
+      const wRefAgeM = wAge ? wAge.totalMonths : realAge.totalMonths;
+      const hRefAgeM = hAge ? hAge.totalMonths : realAge.totalMonths;
+      const wClass = wVal !== null ? classifyWHO(wVal, WHO_DATA[sexKey].weight, wRefAgeM) : null;
+      const hClass = hVal !== null ? classifyWHO(hVal, WHO_DATA[sexKey].height, hRefAgeM) : null;
+      const wP50 = interpolateWHO(WHO_DATA[sexKey].weight, wRefAgeM)[3];
+      const hP50 = interpolateWHO(WHO_DATA[sexKey].height, hRefAgeM)[3];
+
+      const wP50Label = wAge
+        ? (wAge.totalMonths > 120.5 ? 'ref. 10a' : formatShortAge(wAge))
+        : (realAge.totalMonths > 120.5 ? 'ref. 10a' : formatShortAge(realAge));
+      const hP50Label = hAge
+        ? (hAge.totalMonths > 120.5 ? 'ref. 10a' : formatShortAge(hAge))
+        : (realAge.totalMonths > 120.5 ? 'ref. 10a' : formatShortAge(realAge));
 
       const todayIso = toIsoDate(todayLocal());
       const nextRem = state.reminders
@@ -1195,15 +1225,27 @@
 
         <!-- Summary Cards Grid -->
         <div class="grid grid-cols-2 gap-3">
-          <div class="bg-white rounded-2xl p-3.5 border border-stone-200/80 pixel-card">
-            <p class="text-[11px] font-semibold text-stone-400 mb-0.5">Último peso</p>
-            <p class="text-xl font-extrabold text-stone-900">${latest && latest.weight ? latest.weight + ' kg' : '—'}</p>
-            <p class="text-[10px] text-stone-500">${latest ? latest.date : 'Sin datos aún'}</p>
+          <div class="bg-white rounded-2xl p-3 sm:p-3.5 border border-stone-200/80 pixel-card flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-1 mb-1">
+              <p class="text-[11px] font-semibold text-stone-400">Último peso</p>
+              ${wClass ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap leading-none ${wClass.color}">${wClass.label}</span>` : ''}
+            </div>
+            <p class="text-xl font-extrabold text-stone-900 leading-tight">${wVal !== null ? latestWeightMeas.weight + ' kg' : '—'}</p>
+            <p class="text-[10px] text-stone-500 mt-0.5 mb-1.5">${latestWeightMeas ? latestWeightMeas.date : 'Sin datos aún'}</p>
+            <p class="text-[10px] text-stone-400 mt-auto pt-1.5 border-t border-stone-100 leading-tight">
+              ${latestWeightMeas ? `P50 (${wP50Label})` : `P50 actual (${wP50Label})`}: <span class="font-semibold text-stone-600">${wP50.toFixed(1)} kg</span>
+            </p>
           </div>
-          <div class="bg-white rounded-2xl p-3.5 border border-stone-200/80 pixel-card">
-            <p class="text-[11px] font-semibold text-stone-400 mb-0.5">Última talla</p>
-            <p class="text-xl font-extrabold text-stone-900">${latest && latest.height ? latest.height + ' cm' : '—'}</p>
-            <p class="text-[10px] text-stone-500">${latest ? latest.date : 'Sin datos aún'}</p>
+          <div class="bg-white rounded-2xl p-3 sm:p-3.5 border border-stone-200/80 pixel-card flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-1 mb-1">
+              <p class="text-[11px] font-semibold text-stone-400">Última talla</p>
+              ${hClass ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap leading-none ${hClass.color}">${hClass.label}</span>` : ''}
+            </div>
+            <p class="text-xl font-extrabold text-stone-900 leading-tight">${hVal !== null ? latestHeightMeas.height + ' cm' : '—'}</p>
+            <p class="text-[10px] text-stone-500 mt-0.5 mb-1.5">${latestHeightMeas ? latestHeightMeas.date : 'Sin datos aún'}</p>
+            <p class="text-[10px] text-stone-400 mt-auto pt-1.5 border-t border-stone-100 leading-tight">
+              ${latestHeightMeas ? `P50 (${hP50Label})` : `P50 actual (${hP50Label})`}: <span class="font-semibold text-stone-600">${hP50.toFixed(1)} cm</span>
+            </p>
           </div>
         </div>
 
