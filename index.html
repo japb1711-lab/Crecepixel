@@ -40,6 +40,10 @@
     };
   </script>
 
+  <!-- jsPDF + AutoTable para exportar informes OMS en PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
+
   <style>
     body {
       background-color: #fffaf5;
@@ -1331,14 +1335,19 @@
       const sexKey = child.sex === 'boy' ? 'boy' : 'girl';
 
       document.getElementById('tab-oms').innerHTML = `
-        <div class="flex items-center justify-between gap-2">
+       <div class="flex items-center justify-between gap-2">
           <div>
             <h2 class="text-base font-extrabold text-stone-900">Curva OMS • ${child.shortName}</h2>
             <p class="text-[11px] text-stone-500">${child.sex === 'boy' ? 'Referencia Niños' : 'Referencia Niñas'} (${meas.length} mediciones)</p>
           </div>
-          <button onclick="app.openMeasurementModal()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm active:scale-95 transition" style="background:${child.accent}">
-            + Medición
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="app.openExportPDFModal()" class="px-3 py-2 rounded-xl text-xs font-bold bg-white text-stone-800 border border-stone-200/90 shadow-sm active:scale-95 transition hover:bg-stone-50" title="Exportar informe OMS en PDF">
+              📄 PDF
+            </button>
+            <button onclick="app.openMeasurementModal()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm active:scale-95 transition" style="background:${child.accent}">
+              + Medición
+            </button>
+          </div>
         </div>
 
         <!-- Range Selector -->
@@ -1540,6 +1549,17 @@
       document.getElementById('tab-familia').innerHTML = `
         <h2 class="text-base font-extrabold text-stone-900">Sala Familiar y Sincronización</h2>
 
+        <!-- Informe OMS PDF -->
+        <div class="bg-white rounded-3xl p-4 border border-stone-200/80 pixel-card space-y-2.5">
+          <div>
+            <h3 class="text-xs font-extrabold text-stone-800">📄 Informe de Curva OMS (PDF)</h3>
+            <p class="text-[11px] text-stone-500 mt-0.5">Genera un reporte con gráficas, percentiles, tendencia y todas las medidas de tus hijas listo para compartir o imprimir.</p>
+          </div>
+          <button onclick="app.openExportPDFModal()" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 text-white text-xs font-bold active:scale-95 transition shadow-sm">
+            Exportar informe OMS en PDF
+          </button>
+        </div>
+        
         <!-- User Name -->
         <div class="bg-white rounded-3xl p-4 border border-stone-200/80 pixel-card space-y-2">
           <label class="text-xs font-bold text-stone-700 block">Tu nombre en este celular</label>
@@ -2374,7 +2394,823 @@
           }
         };
         reader.readAsText(file);
-      }
+      },
+
+      _pdfSafeText(str) {
+        return String(str ?? '')
+          .replace(/≤/g, '<=')
+          .replace(/≥/g, '>=')
+          .replace(/→/g, '->')
+          .replace(/←/g, '<-')
+          .replace(/Δ/g, 'Var.')
+          .replace(/[\u{10000}-\u{10FFFF}]/gu, '')
+          .replace(/[\u2600-\u27BF\uFE0F]/g, '')
+          .trim();
+      },
+
+      _hexToRgb(hex) {
+        const clean = String(hex || '#10b981').replace('#', '');
+        if (!/^[0-9a-fA-F]{6}$/.test(clean)) return [16, 185, 129];
+        return [
+          parseInt(clean.slice(0, 2), 16),
+          parseInt(clean.slice(2, 4), 16),
+          parseInt(clean.slice(4, 6), 16)
+        ];
+      },
+
+      _loadScriptOnce(src) {
+        return new Promise((resolve, reject) => {
+          const existing = document.querySelector(`script[src="${src}"]`);
+          if (existing) {
+            existing.addEventListener('load', () => resolve(), { once: true });
+            existing.addEventListener('error', () => reject(new Error('No se pudo cargar ' + src)), { once: true });
+            if (existing.dataset.loaded === '1') resolve();
+            return;
+          }
+          const s = document.createElement('script');
+          s.src = src;
+          s.onload = () => { s.dataset.loaded = '1'; resolve(); };
+          s.onerror = () => reject(new Error('No se pudo cargar ' + src));
+          document.head.appendChild(s);
+        });
+      },
+
+      async _ensurePDFLibs() {
+        const jsPdfUrl = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+        const autoTableUrl = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js';
+        if (!(window.jspdf && window.jspdf.jsPDF)) {
+          await this._loadScriptOnce(jsPdfUrl);
+        }
+        const { jsPDF } = window.jspdf || {};
+        if (!jsPDF) throw new Error('Librería jsPDF no disponible.');
+        if (typeof jsPDF.API?.autoTable !== 'function') {
+          await this._loadScriptOnce(autoTableUrl);
+        }
+        return jsPDF;
+      },
+
+      _getAvatarDataURL(child, months) {
+        try {
+          const c48 = document.createElement('canvas');
+          c48.width = 48;
+          c48.height = 48;
+          drawPixelAvatar(c48, child, months, 0);
+          const c240 = document.createElement('canvas');
+          c240.width = 240;
+          c240.height = 240;
+          const ctx = c240.getContext('2d');
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(c48, 0, 0, 240, 240);
+          return c240.toDataURL('image/png');
+        } catch {
+          return null;
+        }
+      },
+
+      _renderWHOChartPNG(type, child, measurements, maxMonths) {
+        const sex = child.sex === 'boy' ? 'boy' : 'girl';
+        const rows = WHO_DATA[sex][type].filter(r => r[0] <= maxMonths);
+        const W = 1450, H = 600;
+        const pad = { top: 76, right: 108, bottom: 72, left: 92 };
+        const innerW = W - pad.left - pad.right;
+        const innerH = H - pad.top - pad.bottom;
+
+        const hasNum = v => v != null && v !== '' && !isNaN(Number(v)) && Number(v) > 0;
+        const allPts = measurements
+          .filter(ms => hasNum(ms[type]))
+          .map(ms => ({
+            date: ms.date,
+            ageM: getExactAge(child.dob, parseDateLocal(ms.date)).totalMonths,
+            val: Number(ms[type])
+          }))
+          .sort((a, b) => a.ageM - b.ageM);
+        const pts = allPts.filter(p => p.ageM >= 0 && p.ageM <= maxMonths);
+        const omittedCount = allPts.length - pts.length;
+
+        const baseMax = type === 'weight'
+          ? (maxMonths <= 60 ? 28 : 52)
+          : (maxMonths <= 60 ? 125 : 158);
+        const minVal = type === 'weight' ? 0 : 40;
+        const ptsMax = pts.length ? Math.max(...pts.map(p => p.val)) : baseMax;
+        const rawMax = Math.max(baseMax, ptsMax * 1.07);
+        const yStep = type === 'weight'
+          ? (rawMax <= 35 ? 5 : 10)
+          : 20;
+        const maxVal = Math.ceil(rawMax / yStep) * yStep;
+
+        const xScale = m => pad.left + (m / maxMonths) * innerW;
+        const yScale = v => pad.top + innerH - ((v - minVal) / (maxVal - minVal)) * innerH;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d');
+
+        // Fondo y borde suave
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = '#e7e5e4';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
+
+        // Título y leyenda
+        ctx.fillStyle = '#1c1917';
+        ctx.font = 'bold 26px Helvetica, Arial, sans-serif';
+        ctx.textAlign = 'left';
+        const titulo = type === 'weight' ? 'Peso para la edad (kg)' : 'Talla para la edad (cm)';
+        ctx.fillText(this._pdfSafeText(titulo), 36, 44);
+
+        ctx.fillStyle = '#78716c';
+        ctx.font = '19px Helvetica, Arial, sans-serif';
+        ctx.fillText(
+          this._pdfSafeText(`Ref. OMS ${sex === 'boy' ? 'Niños' : 'Niñas'} (0 a ${maxMonths / 12} años)`),
+          type === 'weight' ? 360 : 350,
+          44
+        );
+
+        // Leyenda derecha
+        const legendItems = [
+          { label: this._pdfSafeText(child.shortName), color: child.accent || '#10b981', lw: 6, dot: true },
+          { label: 'P50', color: '#047857', lw: 4, dot: false },
+          { label: '±1 DE', color: '#10b981', lw: 3, dash: [6, 5] },
+          { label: '±2 DE', color: '#d97706', lw: 3, dash: [8, 5] }
+        ];
+        let lx = W - 38;
+        ctx.font = 'bold 18px Helvetica, Arial, sans-serif';
+        ctx.textAlign = 'right';
+        for (const item of [...legendItems].reverse()) {
+          const tw = ctx.measureText(item.label).width;
+          ctx.fillStyle = '#44403c';
+          ctx.fillText(item.label, lx, 42);
+          lx -= tw + 10;
+          ctx.save();
+          ctx.strokeStyle = item.color;
+          ctx.lineWidth = item.lw;
+          if (item.dash) ctx.setLineDash(item.dash);
+          ctx.beginPath();
+          ctx.moveTo(lx - 34, 36);
+          ctx.lineTo(lx, 36);
+          ctx.stroke();
+          if (item.dot) {
+            ctx.fillStyle = item.color;
+            ctx.beginPath();
+            ctx.arc(lx - 17, 36, 6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+          lx -= 54;
+        }
+
+        // Bandas sombreadas
+        const drawBand = (topIdx, botIdx, fill, alpha) => {
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = fill;
+          ctx.beginPath();
+          rows.forEach((r, i) => {
+            const x = xScale(r[0]), y = yScale(r[topIdx]);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          for (let i = rows.length - 1; i >= 0; i--) {
+            ctx.lineTo(xScale(rows[i][0]), yScale(rows[i][botIdx]));
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        };
+        drawBand(5, 1, '#fef3c7', 0.6);
+        drawBand(4, 2, '#d1fae5', 0.62);
+
+        // Cuadrícula Y
+        ctx.font = '19px Helvetica, Arial, sans-serif';
+        for (let v = minVal; v <= maxVal; v += yStep) {
+          const y = yScale(v);
+          ctx.save();
+          ctx.strokeStyle = '#e7e5e4';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.moveTo(pad.left, y);
+          ctx.lineTo(W - pad.right, y);
+          ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = '#57534e';
+          ctx.textAlign = 'right';
+          ctx.fillText(String(v), pad.left - 14, y + 6);
+        }
+
+        // Cuadrícula X
+        const xStep = maxMonths <= 60 ? 12 : 24;
+        for (let m = 0; m <= maxMonths; m += xStep) {
+          const x = xScale(m);
+          ctx.strokeStyle = '#e7e5e4';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x, pad.top);
+          ctx.lineTo(x, H - pad.bottom);
+          ctx.stroke();
+          ctx.fillStyle = '#57534e';
+          ctx.textAlign = 'center';
+          ctx.fillText(m === 0 ? '0' : `${m / 12}a`, x, H - pad.bottom + 30);
+        }
+        ctx.fillStyle = '#78716c';
+        ctx.font = 'bold 17px Helvetica, Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Edad (años)', pad.left + innerW / 2, H - 14);
+
+        // Marco ejes
+        ctx.strokeStyle = '#a8a29e';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(pad.left, pad.top, innerW, innerH);
+
+        // Curvas OMS
+        const drawCurve = (idx, color, width, dash = []) => {
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.setLineDash(dash);
+          ctx.beginPath();
+          rows.forEach((r, i) => {
+            const x = xScale(r[0]), y = yScale(r[idx]);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.restore();
+        };
+        drawCurve(5, '#d97706', 2.4, [10, 6]);
+        drawCurve(4, '#10b981', 2.0, [6, 6]);
+        drawCurve(3, '#047857', 3.5, []);
+        drawCurve(2, '#10b981', 2.0, [6, 6]);
+        drawCurve(1, '#d97706', 2.4, [10, 6]);
+
+        // Etiquetas derechas anti-colisión
+        const lastRow = rows[rows.length - 1];
+        const curveLabels = [
+          { idx: 5, text: '+2 DE', color: '#b45309' },
+          { idx: 4, text: '+1 DE', color: '#059669' },
+          { idx: 3, text: 'P50', color: '#047857' },
+          { idx: 2, text: '-1 DE', color: '#059669' },
+          { idx: 1, text: '-2 DE', color: '#b45309' }
+        ].map(l => ({ ...l, y: yScale(lastRow[l.idx]) }));
+        for (let i = 1; i < curveLabels.length; i++) {
+          if (curveLabels[i].y - curveLabels[i - 1].y < 22) {
+            curveLabels[i].y = curveLabels[i - 1].y + 22;
+          }
+        }
+        ctx.font = 'bold 18px Helvetica, Arial, sans-serif';
+        ctx.textAlign = 'left';
+        for (const l of curveLabels) {
+          ctx.fillStyle = l.color;
+          ctx.fillText(l.text, W - pad.right + 12, l.y + 6);
+        }
+
+        // Puntos y curva del niño/a
+        if (pts.length > 1) {
+          ctx.save();
+          ctx.strokeStyle = child.accent || '#10b981';
+          ctx.lineWidth = 5.5;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          pts.forEach((p, i) => {
+            const x = xScale(p.ageM), y = yScale(p.val);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        let lastLabelX = -999;
+        pts.forEach((p, idx) => {
+          const x = xScale(p.ageM), y = yScale(p.val);
+          ctx.beginPath();
+          ctx.arc(x, y, 9.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(x, y, 6.8, 0, Math.PI * 2);
+          ctx.fillStyle = child.accent || '#10b981';
+          ctx.fill();
+
+          const isEdge = idx === 0 || idx === pts.length - 1;
+          if (pts.length <= 16 && (isEdge || x - lastLabelX >= 72)) {
+            const txt = type === 'weight' ? p.val.toFixed(1) : String(Math.round(p.val * 10) / 10);
+            ctx.font = 'bold 17px Helvetica, Arial, sans-serif';
+            ctx.textAlign = 'center';
+            const ly = y - 18 < pad.top + 16 ? y + 28 : y - 16;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(txt, x + 1, ly + 1);
+            ctx.fillStyle = '#1c1917';
+            ctx.fillText(txt, x, ly);
+            lastLabelX = x;
+          }
+        });
+
+        if (pts.length === 0) {
+          ctx.fillStyle = '#78716c';
+          ctx.font = 'bold 24px Helvetica, Arial, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Sin mediciones registradas en este rango', pad.left + innerW / 2, pad.top + innerH / 2);
+        }
+        if (omittedCount > 0) {
+          ctx.fillStyle = '#b45309';
+          ctx.font = '15px Helvetica, Arial, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(
+            `Nota: ${omittedCount} medicion(es) posterior(es) a ${maxMonths / 12} años fuera de este eje.`,
+            W - pad.right,
+            pad.top - 10
+          );
+        }
+
+        return canvas.toDataURL('image/png');
+      },
+
+      _analyzeCurveMetric(child, measAsc, type) {
+        const hasNum = v => v != null && v !== '' && !isNaN(Number(v)) && Number(v) > 0;
+        const sexKey = child.sex === 'boy' ? 'boy' : 'girl';
+        const rows = measAsc.filter(m => hasNum(m[type])).map(m => {
+          const val = Number(m[type]);
+          const age = getExactAge(child.dob, parseDateLocal(m.date));
+          const pct = getWHOPercentile(val, WHO_DATA[sexKey][type], age.totalMonths);
+          const cls = classifyWHO(val, WHO_DATA[sexKey][type], age.totalMonths);
+          const p50 = interpolateWHO(WHO_DATA[sexKey][type], age.totalMonths)[3];
+          return { date: m.date, val, age, pct, cls, p50 };
+        });
+        if (rows.length === 0) return { rows, latest: null, prev: null, first: null, spanMonths: 0 };
+        const latest = rows[rows.length - 1];
+        const prev = rows.length >= 2 ? rows[rows.length - 2] : null;
+        const first = rows[0];
+        const spanMonths = prev ? Math.max(0, latest.age.totalMonths - prev.age.totalMonths) : 0;
+        const totalSpanMonths = Math.max(0, latest.age.totalMonths - first.age.totalMonths);
+        return { rows, latest, prev, first, spanMonths, totalSpanMonths };
+      },
+
+      openExportPDFModal() {
+        const sel = getSelectedChild();
+        if (!sel) return;
+        const allNames = state.children.map(c => c.shortName).join(' y ');
+        const canShare = !!(navigator.canShare);
+
+        openModal(`
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h3 class="font-extrabold text-stone-900 text-base">Exportar informe OMS en PDF</h3>
+              <p class="text-[11px] text-stone-500">Incluye gráficas, percentiles y tabla completa.</p>
+            </div>
+            <button onclick="document.getElementById('modal-root').classList.add('hidden')" class="text-stone-400 text-xl font-bold px-2">×</button>
+          </div>
+          <div class="space-y-4">
+            <div>
+              <p class="text-xs font-bold text-stone-700 mb-1.5">¿A quién incluir?</p>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="flex items-center gap-2 p-2.5 rounded-2xl border border-stone-200 bg-stone-50 cursor-pointer text-xs font-bold text-stone-800">
+                  <input type="radio" name="pdf-scope" value="selected" checked class="accent-emerald-600" />
+                  <span>Solo ${sel.shortName}</span>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-2xl border border-stone-200 bg-stone-50 cursor-pointer text-xs font-bold text-stone-800">
+                  <input type="radio" name="pdf-scope" value="all" class="accent-emerald-600" />
+                  <span>Todas (${state.children.length})</span>
+                </label>
+              </div>
+              <p class="text-[10px] text-stone-400 mt-1">Todas incluye: ${allNames}.</p>
+            </div>
+
+            <div>
+              <label class="text-xs font-bold text-stone-700 block mb-1.5">Rango de las gráficas OMS</label>
+              <select id="pdf-range" class="w-full px-3 py-2.5 rounded-xl border border-stone-200 text-xs font-semibold bg-white focus:outline-none focus:border-emerald-500">
+                <option value="auto" selected>Automático según edad (0–5a o 0–10a)</option>
+                <option value="60">0–5 años (Patrón OMS)</option>
+                <option value="120">0–10 años (Ref. OMS)</option>
+              </select>
+            </div>
+
+            <div class="space-y-2 bg-stone-50 p-3 rounded-2xl border border-stone-200/80">
+              <p class="text-[11px] font-bold text-stone-700">Secciones incluidas:</p>
+              <label class="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                <input id="pdf-inc-charts" type="checkbox" checked class="accent-emerald-600 rounded" />
+                <span>Gráficas de Peso y Talla (curva OMS)</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                <input id="pdf-inc-summary" type="checkbox" checked class="accent-emerald-600 rounded" />
+                <span>Resumen actual y evaluación de tendencia</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                <input id="pdf-inc-table" type="checkbox" checked class="accent-emerald-600 rounded" />
+                <span>Tabla histórica completa con percentiles</span>
+              </label>
+            </div>
+
+            <div class="flex flex-col gap-2 pt-1">
+              <button id="btn-pdf-download" onclick="app.generateOMSPDF('download')" class="w-full py-3 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold shadow-sm active:scale-95 transition">
+                Descargar PDF
+              </button>
+              ${canShare ? `
+              <button id="btn-pdf-share" onclick="app.generateOMSPDF('share')" class="w-full py-2.5 rounded-2xl bg-stone-100 text-stone-800 text-xs font-bold active:scale-95 transition">
+                Compartir (WhatsApp / Drive)
+              </button>` : ''}
+            </div>
+          </div>
+        `);
+      },
+
+      async generateOMSPDF(action = 'download') {
+        const dlBtn = document.getElementById('btn-pdf-download');
+        const shBtn = document.getElementById('btn-pdf-share');
+        if (dlBtn) { dlBtn.disabled = true; dlBtn.textContent = 'Generando PDF...'; }
+        if (shBtn) shBtn.disabled = true;
+
+        try {
+          const jsPDF = await this._ensurePDFLibs();
+          const scope = document.querySelector('input[name="pdf-scope"]:checked')?.value || 'selected';
+          const rangeMode = document.getElementById('pdf-range')?.value || 'auto';
+          const incCharts = !!document.getElementById('pdf-inc-charts')?.checked;
+          const incSummary = !!document.getElementById('pdf-inc-summary')?.checked;
+          const incTable = !!document.getElementById('pdf-inc-table')?.checked;
+
+          if (!incCharts && !incSummary && !incTable) {
+            showToast('Marca al menos una sección', 'warn');
+            return;
+          }
+
+          const targets = scope === 'all' ? state.children : [getSelectedChild()].filter(Boolean);
+          const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+          const pageW = 210, pageH = 297, margin = 13;
+          const contentW = pageW - margin * 2;
+          const todayIso = toIsoDate(todayLocal());
+          const hasNum = v => v != null && v !== '' && !isNaN(Number(v)) && Number(v) > 0;
+
+          const badgeColors = (label) => {
+            if (label === 'Normal') return { fill: [236, 253, 245], text: [4, 120, 87], border: [167, 243, 208] };
+            if (label === '-2 a -1 DE' || label === '+1 a +2 DE') return { fill: [255, 251, 235], text: [180, 83, 9], border: [253, 230, 138] };
+            return { fill: [255, 241, 242], text: [190, 18, 60], border: [254, 205, 211] };
+          };
+
+          targets.forEach((child, cIdx) => {
+            if (cIdx > 0) doc.addPage();
+            const rgb = this._hexToRgb(child.accent);
+            const sexKey = child.sex === 'boy' ? 'boy' : 'girl';
+            const realAge = getExactAge(child.dob);
+            const measAsc = state.measurements
+              .filter(m => m.childId === child.id)
+              .sort((a, b) => a.date.localeCompare(b.date));
+
+            const maxAgeMeas = measAsc.length
+              ? Math.max(...measAsc.map(m => getExactAge(child.dob, parseDateLocal(m.date)).totalMonths))
+              : realAge.totalMonths;
+            const maxMonths = rangeMode === 'auto'
+              ? (Math.max(realAge.totalMonths, maxAgeMeas) > 58 ? 120 : 60)
+              : Number(rangeMode);
+
+            const wInfo = this._analyzeCurveMetric(child, measAsc, 'weight');
+            const hInfo = this._analyzeCurveMetric(child, measAsc, 'height');
+
+            // Encabezado
+            doc.setFillColor(255, 250, 245);
+            doc.roundedRect(margin, margin, contentW, 27, 4, 4, 'F');
+            doc.setDrawColor(rgb[0], rgb[1], rgb[2]);
+            doc.setLineWidth(0.7);
+            doc.roundedRect(margin, margin, contentW, 27, 4, 4, 'S');
+
+            const avatarUrl = this._getAvatarDataURL(child, realAge.totalMonths);
+            if (avatarUrl) {
+              doc.setFillColor(255, 255, 255);
+              doc.roundedRect(margin + 3.5, margin + 3.5, 20, 20, 2.5, 2.5, 'F');
+              doc.addImage(avatarUrl, 'PNG', margin + 4, margin + 4, 19, 19);
+            }
+
+            const hx = margin + 27;
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8);
+            doc.setTextColor(rgb[0], rgb[1], rgb[2]);
+            doc.text('CRECEPIXEL  •  INFORME DE CRECIMIENTO OMS', hx, margin + 7.5);
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(16);
+            doc.setTextColor(28, 25, 23);
+            doc.text(this._pdfSafeText(child.name), hx, margin + 15);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(87, 83, 78);
+            doc.text(
+              this._pdfSafeText(`Nacimiento: ${child.dob}  •  Edad actual: ${formatAgeText(realAge)}  •  OMS ${sexKey === 'boy' ? 'Niños' : 'Niñas'} (0-${maxMonths / 12}a)`),
+              hx, margin + 21
+            );
+
+            doc.setFontSize(7.5);
+            doc.setTextColor(120, 113, 108);
+            doc.text(`Generado: ${todayIso}`, pageW - margin - 4, margin + 7.5, { align: 'right' });
+            doc.text(this._pdfSafeText(`Familia: ${state.familyCode}`), pageW - margin - 4, margin + 12, { align: 'right' });
+            doc.text(`${measAsc.length} registro(s)`, pageW - margin - 4, margin + 16.5, { align: 'right' });
+
+            let y = margin + 32;
+
+            // Resumen + Evaluación
+            if (incSummary) {
+              const gap = 3;
+              const cardW = (contentW - gap * 3) / 4;
+              const cardH = 26;
+
+              const drawCard = (i, title, mainVal, badgeText, badgeCls, sub1, sub2) => {
+                const cx = margin + i * (cardW + gap);
+                doc.setFillColor(255, 255, 255);
+                doc.setDrawColor(231, 229, 228);
+                doc.setLineWidth(0.4);
+                doc.roundedRect(cx, y, cardW, cardH, 3, 3, 'FD');
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(7.2);
+                doc.setTextColor(120, 113, 108);
+                doc.text(this._pdfSafeText(title), cx + 3, y + 5.2);
+
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(12);
+                doc.setTextColor(28, 25, 23);
+                doc.text(this._pdfSafeText(mainVal), cx + 3, y + 12.2);
+
+                if (badgeText) {
+                  const bc = badgeColors(badgeCls);
+                  doc.setFontSize(6.6);
+                  const bw = Math.min(cardW - 6, doc.getTextWidth(this._pdfSafeText(badgeText)) + 4.5);
+                  doc.setFillColor(...bc.fill);
+                  doc.setDrawColor(...bc.border);
+                  doc.roundedRect(cx + 3, y + 14.3, bw, 4.4, 1.5, 1.5, 'FD');
+                  doc.setTextColor(...bc.text);
+                  doc.text(this._pdfSafeText(badgeText), cx + 5.2, y + 17.4);
+                }
+
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(6.6);
+                doc.setTextColor(100, 95, 90);
+                if (sub1) doc.text(this._pdfSafeText(sub1), cx + 3, y + 21.8);
+                if (sub2) doc.text(this._pdfSafeText(sub2), cx + 3, y + 24.6);
+              };
+
+              // Tarjeta Peso
+              if (wInfo.latest) {
+                const wl = wInfo.latest;
+                drawCard(
+                  0, 'ULTIMO PESO', `${wl.val.toFixed(1)} kg`,
+                  `${wl.pct.label} • ${wl.cls.label}`, wl.cls.label,
+                  `Fecha: ${wl.date} (${formatShortAge(wl.age)})`,
+                  `P50 OMS: ${wl.p50.toFixed(1)} kg`
+                );
+              } else {
+                drawCard(0, 'ULTIMO PESO', '—', null, null, 'Sin datos registrados', `P50 actual: ${interpolateWHO(WHO_DATA[sexKey].weight, realAge.totalMonths)[3].toFixed(1)} kg`);
+              }
+
+              // Tarjeta Talla
+              if (hInfo.latest) {
+                const hl = hInfo.latest;
+                drawCard(
+                  1, 'ULTIMA TALLA', `${hl.val.toFixed(1)} cm`,
+                  `${hl.pct.label} • ${hl.cls.label}`, hl.cls.label,
+                  `Fecha: ${hl.date} (${formatShortAge(hl.age)})`,
+                  `P50 OMS: ${hl.p50.toFixed(1)} cm`
+                );
+              } else {
+                drawCard(1, 'ULTIMA TALLA', '—', null, null, 'Sin datos registrados', `P50 actual: ${interpolateWHO(WHO_DATA[sexKey].height, realAge.totalMonths)[3].toFixed(1)} cm`);
+              }
+
+              // Tendencia Peso
+              if (wInfo.prev && wInfo.latest) {
+                const diff = wInfo.latest.val - wInfo.prev.val;
+                const dPct = Math.round(wInfo.latest.pct.pct - wInfo.prev.pct.pct);
+                const rate = wInfo.spanMonths > 0 ? Math.round((diff * 1000) / wInfo.spanMonths) : null;
+                drawCard(
+                  2, 'TENDENCIA PESO', `${diff >= 0 ? '+' : ''}${diff.toFixed(2)} kg`,
+                  `${wInfo.prev.pct.label} -> ${wInfo.latest.pct.label}`,
+                  Math.abs(dPct) <= 10 ? 'Normal' : '+1 a +2 DE',
+                  `Ultimo intervalo (${wInfo.spanMonths.toFixed(1)}m)`,
+                  rate != null ? `Ritmo: ${rate >= 0 ? '+' : ''}${rate} g/mes` : ''
+                );
+              } else {
+                drawCard(2, 'TENDENCIA PESO', '—', null, null, wInfo.latest ? 'Se requiere >=2 controles' : 'Sin registros', 'Para ver velocidad');
+              }
+
+              // Tendencia Talla
+              if (hInfo.prev && hInfo.latest) {
+                const diff = hInfo.latest.val - hInfo.prev.val;
+                const dPct = Math.round(hInfo.latest.pct.pct - hInfo.prev.pct.pct);
+                const rate = hInfo.spanMonths > 0 ? (diff / hInfo.spanMonths) : null;
+                drawCard(
+                  3, 'TENDENCIA TALLA', `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} cm`,
+                  `${hInfo.prev.pct.label} -> ${hInfo.latest.pct.label}`,
+                  Math.abs(dPct) <= 10 ? 'Normal' : '+1 a +2 DE',
+                  `Ultimo intervalo (${hInfo.spanMonths.toFixed(1)}m)`,
+                  rate != null ? `Ritmo: ${rate >= 0 ? '+' : ''}${rate.toFixed(2)} cm/mes` : ''
+                );
+              } else {
+                drawCard(3, 'TENDENCIA TALLA', '—', null, null, hInfo.latest ? 'Se requiere >=2 controles' : 'Sin registros', 'Para ver velocidad');
+              }
+
+              y += cardH + 4;
+
+              // Caja narrativa "¿Cómo va su curva?"
+              const lines = [];
+              if (!wInfo.latest && !hInfo.latest) {
+                lines.push(`Aún no hay mediciones guardadas para ${child.shortName}. Al registrar controles pediátricos se mostrará aquí su análisis.`);
+              } else {
+                const parts = [];
+                if (wInfo.latest) parts.push(`Peso en ${wInfo.latest.pct.label} (${wInfo.latest.cls.label}, P50: ${wInfo.latest.p50.toFixed(1)} kg)`);
+                if (hInfo.latest) parts.push(`Talla en ${hInfo.latest.pct.label} (${hInfo.latest.cls.label}, P50: ${hInfo.latest.p50.toFixed(1)} cm)`);
+                lines.push(parts.join('. ') + '.');
+
+                const evalTrend = (info, label) => {
+                  if (!info.prev || !info.latest) return null;
+                  const dP = Math.round(info.latest.pct.pct - info.prev.pct.pct);
+                  if (Math.abs(dP) <= 10) return `${label}: trayectoria estable (${info.prev.pct.label} -> ${info.latest.pct.label}).`;
+                  if (dP > 10) return `${label}: ascenso de +${dP} pts percentilares (${info.prev.pct.label} -> ${info.latest.pct.label}).`;
+                  return `${label}: descenso de ${dP} pts percentilares (${info.prev.pct.label} -> ${info.latest.pct.label}); comentar en control pediátrico.`;
+                };
+                const wt = evalTrend(wInfo, 'Peso');
+                const ht = evalTrend(hInfo, 'Talla');
+                if (wt || ht) lines.push([wt, ht].filter(Boolean).join('  '));
+                else lines.push('Registra al menos un segundo control para evaluar la evolución respecto a su carril de percentiles.');
+              }
+
+              doc.setFont('helvetica', 'normal');
+              doc.setFontSize(8);
+              const wrapped = lines.flatMap(l => doc.splitTextToSize(this._pdfSafeText(l), contentW - 10));
+              const boxH = 10 + wrapped.length * 4;
+              doc.setFillColor(248, 250, 252);
+              doc.setDrawColor(226, 232, 240);
+              doc.roundedRect(margin, y, contentW, boxH, 3, 3, 'FD');
+              doc.setFont('helvetica', 'bold');
+              doc.setFontSize(8.2);
+              doc.setTextColor(rgb[0], rgb[1], rgb[2]);
+              doc.text('¿COMO VA SU CURVA? (RESUMEN DESCRIPTIVO)', margin + 4, y + 5.5);
+              doc.setFont('helvetica', 'normal');
+              doc.setFontSize(7.8);
+              doc.setTextColor(55, 65, 81);
+              doc.text(wrapped, margin + 4, y + 10);
+              y += boxH + 5;
+            }
+
+            // Gráficas OMS
+            if (incCharts) {
+              const chartH = contentW * (600 / 1450); // ~76 mm
+              if (y + chartH > pageH - 18) { doc.addPage(); y = margin; }
+              const wChart = this._renderWHOChartPNG('weight', child, measAsc, maxMonths);
+              doc.addImage(wChart, 'PNG', margin, y, contentW, chartH);
+              y += chartH + 4.5;
+
+              if (y + chartH > pageH - 18) { doc.addPage(); y = margin; }
+              const hChart = this._renderWHOChartPNG('height', child, measAsc, maxMonths);
+              doc.addImage(hChart, 'PNG', margin, y, contentW, chartH);
+              y += chartH + 5;
+            }
+
+            // Tabla histórica completa
+            if (incTable) {
+              if (incCharts || y > pageH - 65) {
+                doc.addPage();
+                y = margin;
+              }
+              doc.setFont('helvetica', 'bold');
+              doc.setFontSize(11);
+              doc.setTextColor(28, 25, 23);
+              doc.text(this._pdfSafeText(`Historial completo de mediciones — ${child.name}`), margin, y + 4);
+              doc.setFont('helvetica', 'normal');
+              doc.setFontSize(8);
+              doc.setTextColor(120, 113, 108);
+              doc.text('Orden cronológico (de la primera a la última medición). Valores OMS interpolados de forma referencial.', margin, y + 9);
+              y += 12;
+
+              if (measAsc.length === 0) {
+                doc.setFontSize(9);
+                doc.text('No hay mediciones registradas aún para este perfil.', margin, y + 6);
+              } else {
+                const tableBody = measAsc.map(m => {
+                  const age = getExactAge(child.dob, parseDateLocal(m.date));
+                  const wV = hasNum(m.weight) ? Number(m.weight) : null;
+                  const hV = hasNum(m.height) ? Number(m.height) : null;
+                  const wPct = wV != null ? getWHOPercentile(wV, WHO_DATA[sexKey].weight, age.totalMonths) : null;
+                  const wCls = wV != null ? classifyWHO(wV, WHO_DATA[sexKey].weight, age.totalMonths) : null;
+                  const wP50 = interpolateWHO(WHO_DATA[sexKey].weight, age.totalMonths)[3];
+                  const hPct = hV != null ? getWHOPercentile(hV, WHO_DATA[sexKey].height, age.totalMonths) : null;
+                  const hCls = hV != null ? classifyWHO(hV, WHO_DATA[sexKey].height, age.totalMonths) : null;
+                  const hP50 = interpolateWHO(WHO_DATA[sexKey].height, age.totalMonths)[3];
+                  const bmi = (wV != null && hV != null) ? (wV / Math.pow(hV / 100, 2)).toFixed(1) : '—';
+                  const nota = [m.note ? m.note : '', m.author ? `Por: ${m.author}` : ''].filter(Boolean).join(' | ');
+                  return [
+                    m.date,
+                    `${formatShortAge(age)}\n(${age.totalMonths.toFixed(1)}m)`,
+                    wV != null ? wV.toFixed(1) : '—',
+                    wPct ? `${wPct.label}\n${wCls.label}` : '—',
+                    wP50.toFixed(1),
+                    hV != null ? hV.toFixed(1) : '—',
+                    hPct ? `${hPct.label}\n${hCls.label}` : '—',
+                    hP50.toFixed(1),
+                    bmi,
+                    this._pdfSafeText(nota || '—')
+                  ];
+                });
+
+                doc.autoTable({
+                  startY: y,
+                  margin: { left: margin, right: margin, bottom: 18 },
+                  head: [['Fecha', 'Edad', 'Peso\n(kg)', 'Percentil / DE\nPeso', 'P50\nPeso', 'Talla\n(cm)', 'Percentil / DE\nTalla', 'P50\nTalla', 'IMC*\n(ref.)', 'Notas / Registro']],
+                  body: tableBody,
+                  theme: 'grid',
+                  styles: { fontSize: 7.1, cellPadding: 2, textColor: [41, 37, 36], lineColor: [231, 229, 228], lineWidth: 0.25, valign: 'middle' },
+                  headStyles: { fillColor: rgb, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 6.8, halign: 'center' },
+                  columnStyles: {
+                    0: { cellWidth: 18, halign: 'center' },
+                    1: { cellWidth: 16, halign: 'center' },
+                    2: { cellWidth: 13, halign: 'center', fontStyle: 'bold' },
+                    3: { cellWidth: 21, halign: 'center', fontSize: 6.6 },
+                    4: { cellWidth: 12, halign: 'center', textColor: [100, 95, 90] },
+                    5: { cellWidth: 13, halign: 'center', fontStyle: 'bold' },
+                    6: { cellWidth: 21, halign: 'center', fontSize: 6.6 },
+                    7: { cellWidth: 12, halign: 'center', textColor: [100, 95, 90] },
+                    8: { cellWidth: 12, halign: 'center' },
+                    9: { cellWidth: 'auto', fontSize: 6.6 }
+                  },
+                  alternateRowStyles: { fillColor: [250, 250, 249] },
+                  didParseCell: (data) => {
+                    if (data.section === 'body' && (data.column.index === 3 || data.column.index === 6)) {
+                      const raw = String(data.cell.raw || '');
+                      if (raw.includes('Normal')) {
+                        data.cell.styles.fillColor = [236, 253, 245];
+                        data.cell.styles.textColor = [4, 120, 87];
+                        data.cell.styles.fontStyle = 'bold';
+                      } else if (raw.includes('-2 a -1 DE') || raw.includes('+1 a +2 DE')) {
+                        data.cell.styles.fillColor = [255, 251, 235];
+                        data.cell.styles.textColor = [180, 83, 9];
+                        data.cell.styles.fontStyle = 'bold';
+                      } else if (raw.includes('< -2 DE') || raw.includes('> +2 DE')) {
+                        data.cell.styles.fillColor = [255, 241, 242];
+                        data.cell.styles.textColor = [190, 18, 60];
+                        data.cell.styles.fontStyle = 'bold';
+                      }
+                    }
+                  }
+                });
+
+                const endY = (doc.lastAutoTable?.finalY || y) + 5;
+                if (endY < pageH - 22) {
+                  doc.setFont('helvetica', 'italic');
+                  doc.setFontSize(6.8);
+                  doc.setTextColor(120, 113, 108);
+                  doc.text(
+                    '*IMC = peso (kg) / talla (m)^2. Valor informativo sin tabla percentilar IMC/edad en esta versión de la app.',
+                    margin, endY
+                  );
+                }
+              }
+            }
+          });
+
+          // Pie de página en todas las páginas
+          const totalPages = doc.getNumberOfPages();
+          for (let p = 1; p <= totalPages; p++) {
+            doc.setPage(p);
+            doc.setDrawColor(231, 229, 228);
+            doc.setLineWidth(0.3);
+            doc.line(margin, pageH - 12.5, pageW - margin, pageH - 12.5);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(6.7);
+            doc.setTextColor(120, 113, 108);
+            doc.text(
+              'CrecePixel • Referencia OMS aproximada (2006/2007). No sustituye evaluación clínica ni puntajes Z LMS oficiales.',
+              margin, pageH - 8
+            );
+            doc.text(`Página ${p} de ${totalPages}`, pageW - margin, pageH - 8, { align: 'right' });
+          }
+
+          const slug = scope === 'all'
+            ? 'todas'
+            : (targets[0]?.shortName || 'perfil').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-');
+          const filename = `crecepixel-oms-${slug}-${todayIso}.pdf`;
+
+          if (action === 'share' && navigator.canShare) {
+            const blob = doc.output('blob');
+            const file = new File([blob], filename, { type: 'application/pdf' });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                files: [file],
+                title: 'Informe CrecePixel OMS',
+                text: `Informe de crecimiento OMS (${todayIso})`
+              });
+              closeModal();
+              return;
+            }
+          }
+
+          doc.save(filename);
+          closeModal();
+          showToast('Informe PDF descargado');
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          console.error('Error generando PDF:', err);
+          showToast('No se pudo generar el PDF. Verifica tu conexión.', 'error');
+        } finally {
+          if (dlBtn) { dlBtn.disabled = false; dlBtn.textContent = 'Descargar PDF'; }
+          if (shBtn) shBtn.disabled = false;
+        }
+      },
+      
     };
 
     // BOOT
