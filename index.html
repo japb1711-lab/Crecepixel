@@ -573,6 +573,47 @@
       return { label: '> +2 DE', color: 'text-rose-700 bg-rose-50 border border-rose-200' };
     }
 
+    function normalCDF(z) {
+      const sign = z < 0 ? -1 : 1;
+      const x = Math.abs(z) / Math.SQRT2;
+      const a1 = 0.254829592, a2 = -0.284496736, a3 = 1.421413741;
+      const a4 = -1.453152027, a5 = 1.061405429, p = 0.3275911;
+      const t = 1 / (1 + p * x);
+      const y = 1 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-x * x);
+      return 0.5 * (1 + sign * y);
+    }
+
+    function getWHOPercentile(val, rows, months) {
+      if (val == null || isNaN(val)) return null;
+      const [, m2, m1, med, p1, p2] = interpolateWHO(rows, months);
+      let z;
+      if (val <= m1) {
+        z = -2 + (val - m2) / ((m1 - m2) || 1);
+      } else if (val <= med) {
+        z = -1 + (val - m1) / ((med - m1) || 1);
+      } else if (val <= p1) {
+        z = (val - med) / ((p1 - med) || 1);
+      } else if (val <= p2) {
+        z = 1 + (val - p1) / ((p2 - p1) || 1);
+      } else {
+        z = 2 + (val - p2) / ((p2 - p1) || 1);
+      }
+      const pct = Math.max(0, Math.min(100, normalCDF(z) * 100));
+      let label, title;
+      if (pct < 1) {
+        label = '<P1';
+        title = 'Menor al percentil 1 (aprox. OMS)';
+      } else if (pct > 99) {
+        label = '>P99';
+        title = 'Mayor al percentil 99 (aprox. OMS)';
+      } else {
+        const rounded = Math.round(pct);
+        label = `P${rounded}`;
+        title = `Percentil ${rounded} (aprox. OMS)`;
+      }
+      return { z, pct, label, title };
+    }
+
     function getSelectedChild() {
       return state.children.find(c => c.id === state.selectedChildId) || state.children[0];
     }
@@ -1157,6 +1198,8 @@
       const hRefAgeM = hAge ? hAge.totalMonths : realAge.totalMonths;
       const wClass = wVal !== null ? classifyWHO(wVal, WHO_DATA[sexKey].weight, wRefAgeM) : null;
       const hClass = hVal !== null ? classifyWHO(hVal, WHO_DATA[sexKey].height, hRefAgeM) : null;
+      const wPct = wVal !== null ? getWHOPercentile(wVal, WHO_DATA[sexKey].weight, wRefAgeM) : null;
+      const hPct = hVal !== null ? getWHOPercentile(hVal, WHO_DATA[sexKey].height, hRefAgeM) : null;
       const wP50 = interpolateWHO(WHO_DATA[sexKey].weight, wRefAgeM)[3];
       const hP50 = interpolateWHO(WHO_DATA[sexKey].height, hRefAgeM)[3];
 
@@ -1234,7 +1277,10 @@
               <p class="text-[11px] font-semibold text-stone-400">Último peso</p>
               ${wClass ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap leading-none ${wClass.color}">${wClass.label}</span>` : ''}
             </div>
-            <p class="text-xl font-extrabold text-stone-900 leading-tight">${wVal !== null ? latestWeightMeas.weight + ' kg' : '—'}</p>
+            <div class="flex items-center flex-wrap gap-x-1.5 gap-y-1">
+              <p class="text-lg sm:text-xl font-extrabold text-stone-900 leading-tight whitespace-nowrap">${wVal !== null ? latestWeightMeas.weight + ' kg' : '—'}</p>
+              ${wPct ? `<span class="text-[11px] font-extrabold px-1.5 py-0.5 rounded-md whitespace-nowrap leading-none ${wClass.color}" title="${wPct.title}">${wPct.label}</span>` : ''}
+            </div>
             <p class="text-[10px] text-stone-500 mt-0.5 mb-1.5">${latestWeightMeas ? latestWeightMeas.date : 'Sin datos aún'}</p>
             <p class="text-[10px] text-stone-400 mt-auto pt-1.5 border-t border-stone-100 leading-tight">
               ${latestWeightMeas ? `P50 (${wP50Label})` : `P50 actual (${wP50Label})`}: <span class="font-semibold text-stone-600">${wP50.toFixed(1)} kg</span>
@@ -1245,7 +1291,10 @@
               <p class="text-[11px] font-semibold text-stone-400">Última talla</p>
               ${hClass ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap leading-none ${hClass.color}">${hClass.label}</span>` : ''}
             </div>
-            <p class="text-xl font-extrabold text-stone-900 leading-tight">${hVal !== null ? latestHeightMeas.height + ' cm' : '—'}</p>
+            <div class="flex items-center flex-wrap gap-x-1.5 gap-y-1">
+              <p class="text-lg sm:text-xl font-extrabold text-stone-900 leading-tight whitespace-nowrap">${hVal !== null ? latestHeightMeas.height + ' cm' : '—'}</p>
+              ${hPct ? `<span class="text-[11px] font-extrabold px-1.5 py-0.5 rounded-md whitespace-nowrap leading-none ${hClass.color}" title="${hPct.title}">${hPct.label}</span>` : ''}
+            </div>
             <p class="text-[10px] text-stone-500 mt-0.5 mb-1.5">${latestHeightMeas ? latestHeightMeas.date : 'Sin datos aún'}</p>
             <p class="text-[10px] text-stone-400 mt-auto pt-1.5 border-t border-stone-100 leading-tight">
               ${latestHeightMeas ? `P50 (${hP50Label})` : `P50 actual (${hP50Label})`}: <span class="font-semibold text-stone-600">${hP50.toFixed(1)} cm</span>
