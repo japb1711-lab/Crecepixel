@@ -1388,6 +1388,16 @@
         return (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''));
       });
 
+      const notifPerm = ('Notification' in window) ? Notification.permission : 'unsupported';
+      const notifBtnClass = notifPerm === 'granted'
+        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+        : (notifPerm === 'denied' ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-white border-stone-200 text-stone-700');
+      const notifBtnText = notifPerm === 'granted'
+        ? '✅ Notificaciones activas'
+        : (notifPerm === 'denied'
+          ? '🚫 Bloqueadas en Chrome'
+          : (notifPerm === 'unsupported' ? '⚠️ No soportadas' : '🔔 Activar notificaciones'));
+
       document.getElementById('tab-recordatorios').innerHTML = `
         <div class="flex items-center justify-between gap-2">
           <div>
@@ -1401,13 +1411,14 @@
 
         <!-- Notification Controls -->
         <div class="flex items-center gap-2">
-          <button onclick="app.requestNotificationPermission()" class="flex-1 py-2 px-3 rounded-xl bg-white border border-stone-200 text-xs font-semibold text-stone-700 active:scale-95 transition">
-            🔔 Activar notificaciones
+          <button onclick="app.requestNotificationPermission()" class="flex-1 py-2 px-3 rounded-xl border text-xs font-semibold active:scale-95 transition ${notifBtnClass}">
+            ${notifBtnText}
           </button>
           <button onclick="app.testNotification()" class="py-2 px-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 active:scale-95 transition">
             Probar alerta
           </button>
         </div>
+        ${notifPerm === 'denied' ? `<p class="text-[10px] text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5 leading-snug">Permiso bloqueado. En Chrome toca ⋮ → Configuración → Configuración del sitio → Notificaciones → japb1711-lab.github.io → Permitir.</p>` : ''}
 
         <!-- Filter Pills -->
         <div class="flex items-center gap-2">
@@ -1984,6 +1995,7 @@
         renderAll();
         pushToCloud();
         showToast('Recordatorio guardado');
+        setTimeout(() => this.checkDueReminders(), 300);
       },
 
       toggleReminderDone(id) {
@@ -2004,21 +2016,201 @@
         });
       },
 
+      _audioCtx: null,
+      _checkingReminders: false,
+
+      _desbloquearAudio() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        if (!this._audioCtx) this._audioCtx = new AudioCtx();
+        if (this._audioCtx.state === 'suspended') {
+          this._audioCtx.resume().catch(() => {});
+        }
+        return this._audioCtx;
+      },
+
+      _reproducirTonoAlerta(ctx) {
+        if (!ctx) return;
+        try {
+          const ahora = ctx.currentTime;
+          const notas = [
+            { freq: 880, inicio: 0, duracion: 0.16 },
+            { freq: 1174.66, inicio: 0.18, duracion: 0.28 }
+          ];
+          notas.forEach(({ freq, inicio, duracion }) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, ahora + inicio);
+
+            gain.gain.setValueAtTime(0.001, ahora + inicio);
+            gain.gain.exponentialRampToValueAtTime(0.35, ahora + inicio + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, ahora + inicio + duracion);
+
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ahora + inicio);
+            osc.stop(ahora + inicio + duracion + 0.02);
+          });
+        } catch (err) {
+          console.warn('Error reproduciendo tono:', err);
+        }
+      },
+
+      async _obtenerServiceWorker() {
+        if (!('serviceWorker' in navigator)) {
+          throw new Error('Navegador sin soporte para Service Worker');
+        }
+        const existente = await navigator.serviceWorker.getRegistration('./');
+        if (existente && existente.active) return existente;
+        await navigator.serviceWorker.register('./sw.js', { scope: './' });
+        return await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((_, reject) => setTimeout(() => reject(new Error('sw.js tardó demasiado en activarse')), 6000))
+        ]);
+      },
+
+      async _notificarSistema(titulo, opciones) {
+        if (!('Notification' in window) || Notification.permission !== 'granted') {
+          return false;
+        }
+        try {
+          const reg = await this._obtenerServiceWorker();
+          await reg.showNotification(titulo, opciones);
+          return true;
+        } catch (err) {
+          try {
+            new Notification(titulo, opciones);
+            return true;
+          } catch {
+            throw err;
+          }
+        }
+      },
+
       async requestNotificationPermission() {
+        this._desbloquearAudio();
         if (!('Notification' in window)) {
           showToast('Tu navegador no soporta notificaciones', 'warn');
           return;
         }
         const perm = await Notification.requestPermission();
-        if (perm === 'granted') showToast('¡Notificaciones activadas!');
-        else showToast('Permiso no concedido', 'warn');
+        if (perm === 'granted') {
+          try {
+            await this._obtenerServiceWorker();
+            showToast('¡Notificaciones activadas!');
+          } catch (err) {
+            showToast('Permiso dado, pero falta o falló sw.js: ' + err.message, 'warn');
+          }
+          if (state.activeTab === 'recordatorios') renderRecordatorios();
+          this.checkDueReminders();
+        } else {
+          showToast('Permiso bloqueado. Revísalo en ajustes de Chrome', 'warn');
+          if (state.activeTab === 'recordatorios') renderRecordatorios();
+        }
       },
 
-      testNotification() {
-        if ('Notification' in window && Notification.permission === 'granted') {
-          new Notification('CrecePixel 🔔', { body: '¡Las alertas de Fátima y Daniela están funcionando!' });
-        } else {
-          showToast('🔔 Alerta de prueba (activa notificaciones para recibirlas fuera)', 'info');
+      async testNotification() {
+        // 1. Reproduce el tono de inmediato aprovechando el toque del usuario
+        const audioCtx = this._desbloquearAudio();
+        this._reproducirTonoAlerta(audioCtx);
+
+        // 2. Verifica soporte y permiso
+        if (!('Notification' in window)) {
+          showToast('Tu navegador no soporta notificaciones', 'warn');
+          return;
+        }
+        let perm = Notification.permission;
+        if (perm === 'default') {
+          perm = await Notification.requestPermission();
+          if (state.activeTab === 'recordatorios') renderRecordatorios();
+        }
+        if (perm !== 'granted') {
+          showToast('Permiso bloqueado. Actívalo en Chrome → Notificaciones', 'warn');
+          return;
+        }
+
+        // 3. Envía la notificación vía Service Worker (obligatorio en Android)
+        const opciones = {
+          body: '¡Las alertas de Fátima y Daniela están funcionando!',
+          tag: 'crecepixel-prueba-' + Date.now(),
+          renotify: true,
+          silent: false,
+          vibrate: [200, 100, 200]
+        };
+
+        try {
+          await this._notificarSistema('CrecePixel 🔔', opciones);
+          showToast('Alerta enviada con sonido');
+        } catch (err) {
+          showToast('Falta o falló sw.js en GitHub: ' + err.message, 'error');
+        }
+      },
+
+      async checkDueReminders() {
+        if (this._checkingReminders) return;
+        this._checkingReminders = true;
+        try {
+          const nowMs = Date.now();
+          let notified = [];
+          try {
+            const parsed = JSON.parse(readLS('crecepixel_notified_keys') || '[]');
+            if (Array.isArray(parsed)) notified = parsed;
+          } catch {}
+
+          const notifiedSet = new Set(notified);
+          let changed = false;
+
+          for (const r of state.reminders) {
+            if (!r || r.done || !r.date) continue;
+            const dateParts = r.date.split('-').map(Number);
+            if (dateParts.length !== 3 || dateParts.some(isNaN)) continue;
+            const timeParts = (r.time || '09:00').split(':').map(Number);
+            const eventMs = new Date(dateParts[0], dateParts[1] - 1, dateParts[2], timeParts[0] || 0, timeParts[1] || 0, 0, 0).getTime();
+            if (isNaN(eventMs)) continue;
+
+            const beforeMin = parseInt(r.notifyBefore || '0', 10);
+            const safeBefore = isNaN(beforeMin) ? 0 : beforeMin;
+            const triggerMs = eventMs - safeBefore * 60000;
+            const key = `${r.id}_${r.date}_${r.time || '09:00'}_${safeBefore}`;
+
+            if (nowMs >= triggerMs && nowMs <= eventMs + 15 * 60000 && !notifiedSet.has(key)) {
+              const targetChild = r.childId === 'all'
+                ? 'Todas/os'
+                : (state.children.find(c => c.id === r.childId)?.shortName || 'CrecePixel');
+              const body = `${targetChild} • ${r.category} (${r.time || '09:00'})`;
+              const opciones = {
+                body,
+                tag: 'crecepixel-rem-' + key,
+                renotify: true,
+                silent: false,
+                vibrate: [200, 100, 200]
+              };
+
+              if (this._audioCtx && this._audioCtx.state === 'running') {
+                this._reproducirTonoAlerta(this._audioCtx);
+              }
+              showToast(`🔔 ${r.title} (${targetChild})`, 'info');
+
+              if ('Notification' in window && Notification.permission === 'granted') {
+                try {
+                  await this._notificarSistema(`CrecePixel: ${r.title}`, opciones);
+                } catch (err) {
+                  console.warn('No se pudo lanzar notificación de recordatorio:', err);
+                }
+              }
+
+              notifiedSet.add(key);
+              notified.push(key);
+              changed = true;
+            }
+          }
+
+          if (changed) {
+            writeLS('crecepixel_notified_keys', JSON.stringify(notified.slice(-100)));
+          }
+        } finally {
+          this._checkingReminders = false;
         }
       },
 
@@ -2143,6 +2335,19 @@
     if (savedName) state.userName = savedName;
     renderAll();
     initFirebase();
+
+    // Registro inicial del Service Worker para notificaciones en Android
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+    }
+    // Desbloquea el audio al primer toque para permitir tonos en alertas automáticas
+    document.addEventListener('pointerdown', () => window.app._desbloquearAudio(), { once: true, passive: true });
+    // Chequea alertas programadas mientras la app esté abierta o activa en segundo plano
+    setTimeout(() => window.app.checkDueReminders(), 2500);
+    setInterval(() => window.app.checkDueReminders(), 30000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) window.app.checkDueReminders();
+    });
   </script>
 </body>
 </html>
